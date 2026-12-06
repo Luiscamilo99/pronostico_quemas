@@ -7,15 +7,47 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: #0f172a; color: #f8fafc; }
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: #0f172a; color: #f8fafc; overflow: hidden; }
+    .topbar {
+      position: fixed; top: 0; left: 0; right: 0; height: 44px; z-index: 1200;
+      background: #0b1120; border-bottom: 1px solid rgba(148,163,184,0.22);
+      display: flex; align-items: center; justify-content: space-between; padding: 0 14px;
+    }
+    .brand { font-size: 14px; font-weight: 700; color: #f87171; }
+    .tabs { display: flex; gap: 6px; }
+    .tab-btn {
+      background: #1e293b; color: #cbd5e1; border: 1px solid #334155;
+      padding: 5px 12px; border-radius: 6px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+    }
+    .tab-btn.active { background: #dc2626; color: #fff; border-color: #ef4444; }
+    .view { position: fixed; top: 44px; left: 0; right: 0; bottom: 0; }
+    #view-analisis { display: none; overflow-y: auto; padding: 18px 22px; background: #0f172a; }
     #map { position: absolute; inset: 0; }
     .panel {
       position: absolute; top: 12px; right: 12px; z-index: 1000;
-      width: 330px; max-height: calc(100vh - 24px); overflow-y: auto;
+      width: 330px; max-height: calc(100% - 24px); overflow-y: auto;
       background: rgba(15, 23, 42, 0.93); backdrop-filter: blur(8px);
       border: 1px solid rgba(148, 163, 184, 0.25); border-radius: 10px;
       padding: 14px; box-shadow: 0 10px 25px rgba(0,0,0,0.45); font-size: 13px;
     }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 16px; }
+    .kpi { background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 10px 12px; }
+    .kpi .val { font-size: 20px; font-weight: 700; color: #f8fafc; }
+    .kpi .lbl { font-size: 11px; color: #94a3b8; text-transform: uppercase; margin-top: 2px; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+    .toolbar input, .toolbar select {
+      padding: 6px 10px; border-radius: 6px; border: 1px solid #334155;
+      background: #1e293b; color: #f8fafc; font-size: 12.5px; width: auto;
+    }
+    .btn {
+      background: #2563eb; color: #fff; border: none; padding: 6px 12px;
+      border-radius: 6px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+    }
+    .btn:hover { background: #1d4ed8; }
+    table.tbl { width: 100%; border-collapse: collapse; font-size: 12px; background: #1e293b; border-radius: 8px; overflow: hidden; }
+    table.tbl th, table.tbl td { padding: 7px 9px; border-bottom: 1px solid #334155; text-align: left; }
+    table.tbl th { background: #0b1120; color: #cbd5e1; font-weight: 600; position: sticky; top: 0; }
+    table.tbl tr:hover { background: rgba(51, 65, 85, 0.5); }
     .panel h1 { font-size: 15px; font-weight: 700; margin-bottom: 4px; color: #f87171; }
     .meta { font-size: 11px; color: #94a3b8; margin-bottom: 10px; line-height: 1.4; }
     label.sec { display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: #cbd5e1; margin: 10px 0 4px; }
@@ -44,8 +76,17 @@
   </style>
 </head>
 <body>
-  <div id="map"></div>
-  <div class="panel">
+  <header class="topbar">
+    <div class="brand">Riesgo uso del fuego — La Araucanía</div>
+    <div class="tabs">
+      <button class="tab-btn active" id="tab-btn-mapa" onclick="switchTab('mapa')">Mapa Interactivo</button>
+      <button class="tab-btn" id="tab-btn-analisis" onclick="switchTab('analisis')">Tabla y Análisis SAQ</button>
+    </div>
+  </header>
+
+  <div id="view-mapa" class="view">
+    <div id="map"></div>
+    <div class="panel">
     <h1>Riesgo uso del fuego — La Araucanía</h1>
     <div id="meta" class="meta">Cargando metadatos...</div>
 
@@ -109,6 +150,41 @@
       <a href="data/hc_min_araucania.geojson" target="_blank">HC</a>
       <a href="data/dmc_alertas.geojson" target="_blank">DMC</a>
       <a href="data/estaciones_pronostico.geojson" target="_blank">Estaciones</a>
+    </div>
+    </div>
+  </div>
+
+  <div id="view-analisis" class="view">
+    <div id="saq-empty" style="color:#94a3b8;font-size:14px;padding:20px 0;">
+      Sube un archivo <b>.kmz</b> o <b>.kml</b> en la pestaña <b>Mapa Interactivo</b> para ver aquí el resumen comunal, las discrepancias de ROL y exportar a CSV.
+    </div>
+    <div id="saq-dashboard" style="display:none;">
+      <div class="kpis" id="saq-kpis"></div>
+      <div class="toolbar">
+        <input type="text" id="tbl-search" placeholder="Buscar comuna, ROL o predio..." style="min-width:230px;" />
+        <select id="tbl-filter-match">
+          <option value="all">Todos los estados</option>
+          <option value="ok">✔ Calza ubicación y ROL</option>
+          <option value="diff">⚠ No calza</option>
+        </select>
+        <select id="tbl-filter-tipo">
+          <option value="all">Planes y Avisos</option>
+          <option value="plan">Solo Planes de Quema</option>
+          <option value="aviso">Solo Avisos de Quema</option>
+        </select>
+        <button class="btn" id="btn-export-csv">Descargar CSV</button>
+      </div>
+      <div style="overflow-x:auto;">
+        <table class="tbl">
+          <thead>
+            <tr>
+              <th>Tipo</th><th>N° Aviso</th><th>Comuna</th><th>ROL Declarado</th>
+              <th>ROL Ubicación</th><th>Estado</th><th>Predio</th><th>Sup. (ha)</th><th>Vigencia</th><th>Mapa</th>
+            </tr>
+          </thead>
+          <tbody id="saq-tbody"></tbody>
+        </table>
+      </div>
     </div>
   </div>
 
@@ -466,6 +542,99 @@
       }).addTo(map);
     }
 
+    let saqEvaluated = [];
+
+    function switchTab(tab) {
+      const isMapa = tab === 'mapa';
+      document.getElementById('view-mapa').style.display = isMapa ? 'block' : 'none';
+      document.getElementById('view-analisis').style.display = isMapa ? 'none' : 'block';
+      document.getElementById('tab-btn-mapa').classList.toggle('active', isMapa);
+      document.getElementById('tab-btn-analisis').classList.toggle('active', !isMapa);
+      if (isMapa) setTimeout(() => map.invalidateSize(), 50);
+    }
+
+    function renderAnalysisTable() {
+      const empty = document.getElementById('saq-empty');
+      const dash = document.getElementById('saq-dashboard');
+      if (!saqEvaluated.length) { empty.style.display = 'block'; dash.style.display = 'none'; return; }
+      empty.style.display = 'none'; dash.style.display = 'block';
+
+      const nPlanes = saqEvaluated.filter(x => normTxt(x.pt.tipoAv).includes('PLAN')).length;
+      const nAvisos = saqEvaluated.length - nPlanes;
+      const nOk = saqEvaluated.filter(x => x.res.sameMatch).length;
+      const nDiff = saqEvaluated.length - nOk;
+      const totHa = saqEvaluated.reduce((acc, x) => acc + (parseFloat(String(x.pt.supQuema).replace(',', '.')) || 0), 0);
+
+      document.getElementById('saq-kpis').innerHTML = `
+        <div class="kpi"><div class="val">${saqEvaluated.length}</div><div class="lbl">Total Puntos</div></div>
+        <div class="kpi"><div class="val" style="color:#f59e0b">${nPlanes}</div><div class="lbl">Planes de Quema</div></div>
+        <div class="kpi"><div class="val" style="color:#22d3ee">${nAvisos}</div><div class="lbl">Avisos de Quema</div></div>
+        <div class="kpi"><div class="val" style="color:#22c55e">${nOk}</div><div class="lbl">✔ Calzan ROL</div></div>
+        <div class="kpi"><div class="val" style="color:#facc15">${nDiff}</div><div class="lbl">⚠ No Calzan</div></div>
+        <div class="kpi"><div class="val">${totHa.toFixed(1)} ha</div><div class="lbl">Superficie Total</div></div>
+      `;
+
+      const q = normTxt(document.getElementById('tbl-search').value);
+      const fMatch = document.getElementById('tbl-filter-match').value;
+      const fTipo = document.getElementById('tbl-filter-tipo').value;
+
+      const rows = saqEvaluated.filter(({ pt, res }) => {
+        if (fMatch === 'ok' && !res.sameMatch) return false;
+        if (fMatch === 'diff' && res.sameMatch) return false;
+        const esPlan = normTxt(pt.tipoAv).includes('PLAN');
+        if (fTipo === 'plan' && !esPlan) return false;
+        if (fTipo === 'aviso' && esPlan) return false;
+        if (q) {
+          const hay = normTxt(`${pt.comuna} ${pt.rol} ${pt.predio} ${pt.numAviso} ${res.locFeat?.properties?.ROL || ''}`);
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      const tbody = document.getElementById('saq-tbody');
+      tbody.innerHTML = rows.slice(0, 500).map(({ pt, res }) => {
+        const locTxt = res.locFeat ? `${res.locFeat.properties.ROL} (${res.locFeat.properties.COM})` : 'Fuera';
+        const estHtml = res.sameMatch
+          ? '<span style="color:#22c55e;font-weight:700;">✔ Calza</span>'
+          : '<span style="color:#facc15;font-weight:700;">⚠ No calza</span>';
+        return `<tr>
+          <td>${pt.tipoAv}</td><td>${pt.numAviso}</td><td>${pt.comuna}</td><td>${pt.rol}</td>
+          <td>${locTxt}</td><td>${estHtml}</td><td>${pt.predio}</td><td>${pt.supQuema}</td>
+          <td>${pt.inicio} → ${pt.fin}</td>
+          <td><button class="btn" style="padding:3px 8px;font-size:11px;" onclick="zoomToPt(${pt.lat},${pt.lon})">Ver</button></td>
+        </tr>`;
+      }).join('');
+    }
+
+    function zoomToPt(lat, lon) {
+      switchTab('mapa');
+      map.setView([lat, lon], 15);
+    }
+
+    function exportSaqCsv() {
+      if (!saqEvaluated.length) return;
+      const hdr = ['Tipo', 'N_Aviso', 'Comuna', 'ROL_Declarado', 'ROL_Ubicacion', 'Comuna_Ubicacion', 'Estado', 'Predio', 'Superficie_ha', 'Inicio', 'Fin', 'Lat', 'Lon'];
+      const lines = [hdr.join(';')];
+      saqEvaluated.forEach(({ pt, res }) => {
+        const cols = [
+          pt.tipoAv, pt.numAviso, pt.comuna, pt.rol,
+          res.locFeat?.properties?.ROL || '', res.locFeat?.properties?.COM || '',
+          res.sameMatch ? 'Calza' : 'No calza', pt.predio, pt.supQuema, pt.inicio, pt.fin, pt.lat, pt.lon
+        ].map(v => `"${String(v).replace(/"/g, '""')}"`);
+        lines.push(cols.join(';'));
+      });
+      const blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'cruce_quemas_roles.csv';
+      a.click();
+    }
+
+    document.getElementById('tbl-search').addEventListener('input', renderAnalysisTable);
+    document.getElementById('tbl-filter-match').addEventListener('change', renderAnalysisTable);
+    document.getElementById('tbl-filter-tipo').addEventListener('change', renderAnalysisTable);
+    document.getElementById('btn-export-csv').addEventListener('click', exportSaqCsv);
+
     // --- Quemas Agrícolas KMZ/KML + Cruce espacial y por Comuna+ROL ---
     const saqLayer = L.layerGroup().addTo(map);
     const selRolLayer = L.layerGroup().addTo(map);
@@ -610,6 +779,7 @@
       let done = 0, calzan = 0, noCalzan = 0;
       const drawnGreen = new Set();
       const drawnYellow = new Set();
+      saqEvaluated = [];
 
       // Procesar en lotes para cargar teselas e índices en paralelo sin congelar el navegador
       const BATCH = 20;
@@ -617,6 +787,7 @@
         const slice = visibles.slice(i, i + BATCH);
         const results = await Promise.all(slice.map(async pt => ({ pt, res: await evaluatePointRoles(pt) })));
         for (const { pt, res } of results) {
+          saqEvaluated.push({ pt, res });
           done++;
           const esPlan = normTxt(pt.tipoAv).includes('PLAN');
           const ptColor = esPlan ? '#f59e0b' : '#22d3ee';
@@ -661,6 +832,7 @@
         }
         statusEl.innerHTML = `Cruce Roles: ${done}/${total} · <span style="color:#22c55e;">✔ ${calzan}</span> | <span style="color:#facc15;">⚠ ${noCalzan}</span>`;
       }
+      renderAnalysisTable();
     }
 
     function parseKmlText(kmlStr) {

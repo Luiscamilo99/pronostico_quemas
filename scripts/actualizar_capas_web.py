@@ -171,7 +171,7 @@ def _cap_circle_to_geom(circ_txt: str, n_pts: int = 36):
     return Polygon(coords)
 
 
-def actualizar_dmc_alertas() -> list[dict]:
+def actualizar_dmc_alertas(region_geom) -> list[dict]:
     """Descarga y parsea el feed RSS/CAP oficial de Avisos, Alertas y Alarmas de la DMC."""
     features = []
     try:
@@ -226,9 +226,14 @@ def actualizar_dmc_alertas() -> list[dict]:
                 if g is not None and not g.is_empty:
                     geoms.append(g)
             for g in geoms:
+                es_araucania = bool(
+                    g.intersects(region_geom)
+                    or "araucania" in area_desc.lower()
+                    or "araucanía" in area_desc.lower()
+                )
                 features.append({
                     "type": "Feature",
-                    "properties": props_base | {"area": area_desc},
+                    "properties": props_base | {"area": area_desc, "araucania": es_araucania},
                     "geometry": mapping(g.simplify(0.002, preserve_topology=True)),
                 })
     return features
@@ -423,7 +428,7 @@ def main():
         encoding="utf-8",
     )
 
-    dmc_features = actualizar_dmc_alertas()
+    dmc_features = actualizar_dmc_alertas(region_geom)
     (OUT_DATA / "dmc_alertas.geojson").write_text(
         json.dumps({"type": "FeatureCollection", "features": dmc_features}, ensure_ascii=False),
         encoding="utf-8",

@@ -82,6 +82,9 @@
 
     <div class="dmc-box" id="dmc-box">
       <label class="sec">Avisos / Alertas / Alarmas DMC</label>
+      <label class="chk-row" style="margin:2px 0 6px;font-size:11.5px;color:#cbd5e1;">
+        <input type="checkbox" id="chk-dmc-nac" /> Mostrar también otras regiones <span id="dmc-nac-cnt"></span>
+      </label>
       <div id="dmc-list" style="font-size:11.5px;color:#94a3b8;">Cargando DMC...</div>
     </div>
 
@@ -366,30 +369,51 @@
       catch { return iso; }
     }
 
+    function esAraucaniaDmc(f) {
+      const p = f.properties || {};
+      if (typeof p.araucania === 'boolean') return p.araucania;
+      const txt = ((p.area || '') + ' ' + (p.titulo || '')).toLowerCase();
+      return txt.includes('araucanía') || txt.includes('araucania');
+    }
+
+    function getDmcVisibles() {
+      const feats = dmcData?.features || [];
+      const verNac = document.getElementById('chk-dmc-nac').checked;
+      return verNac ? feats : feats.filter(esAraucaniaDmc);
+    }
+
     function renderDmcPanel(gj) {
       const box = document.getElementById('dmc-list');
-      const feats = gj?.features || [];
+      const allFeats = gj?.features || [];
+      const otrasCnt = new Set(allFeats.filter(f => !esAraucaniaDmc(f)).map(f => f.properties.titulo)).size;
+      document.getElementById('dmc-nac-cnt').textContent = otrasCnt ? `(${otrasCnt})` : '';
+
+      const feats = getDmcVisibles();
       if (!feats.length) {
-        box.innerHTML = 'Sin avisos, alertas ni alarmas vigentes en DMC.';
+        box.innerHTML = 'Sin avisos, alertas ni alarmas vigentes en <b>La Araucanía</b>.';
         return;
       }
-      // Agrupar por título único para el listado lateral
+      // Agrupar por título único y priorizar La Araucanía primero
       const unicos = [];
       const vistos = new Set();
-      feats.forEach((f, idx) => {
+      feats.forEach(f => {
         const key = f.properties.titulo + '|' + f.properties.inicio;
         if (!vistos.has(key)) {
           vistos.add(key);
-          unicos.push({ f, idx });
+          unicos.push(f);
         }
       });
+      unicos.sort((a, b) => Number(esAraucaniaDmc(b)) - Number(esAraucaniaDmc(a)));
+
       box.innerHTML = '';
-      unicos.forEach(({ f }) => {
+      unicos.forEach(f => {
         const p = f.properties;
+        const esAra = esAraucaniaDmc(f);
         const div = document.createElement('div');
         div.className = `dmc-item ${p.tipo}`;
+        const tag = esAra ? ' · <span style="color:#38bdf8;">Araucanía</span>' : ' · <span style="color:#94a3b8;">Otra región</span>';
         div.innerHTML =
-          `<div class="dmc-badge" style="color:${DMC_COLORS[p.tipo] || '#eab308'}">${p.tipo} · ${p.evento}</div>` +
+          `<div class="dmc-badge" style="color:${DMC_COLORS[p.tipo] || '#eab308'}">${p.tipo} · ${p.evento}${tag}</div>` +
           `<div style="color:#f8fafc;margin-top:2px;">${p.titulo}</div>` +
           `<div style="color:#94a3b8;font-size:10.5px;margin-top:2px;">Vigencia: ${fmtFechaCL(p.inicio)} → ${fmtFechaCL(p.expira)}</div>`;
         div.addEventListener('click', () => {
@@ -405,7 +429,8 @@
     function updateDmcLayer() {
       if (dmcLayer) { map.removeLayer(dmcLayer); dmcLayer = null; }
       if (!document.getElementById('chk-dmc').checked || !dmcData) return;
-      dmcLayer = L.geoJSON(dmcData, {
+      const visibles = { type: 'FeatureCollection', features: getDmcVisibles() };
+      dmcLayer = L.geoJSON(visibles, {
         style: f => {
           const c = DMC_COLORS[f.properties.tipo] || '#eab308';
           return { color: c, weight: 2, fillColor: c, fillOpacity: 0.22, dashArray: '4,3' };
@@ -481,6 +506,10 @@
       });
       document.getElementById('chk-lim').addEventListener('change', updateLimites);
       document.getElementById('chk-dmc').addEventListener('change', updateDmcLayer);
+      document.getElementById('chk-dmc-nac').addEventListener('change', () => {
+        renderDmcPanel(dmcData);
+        updateDmcLayer();
+      });
       document.getElementById('chk-inc').addEventListener('change', updateIncendios);
       document.getElementById('chk-roles').addEventListener('change', updateRoles);
       map.on('moveend zoomend', updateRoles);

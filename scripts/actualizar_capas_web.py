@@ -17,6 +17,7 @@ import argparse
 import io
 import json
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import numpy as np
@@ -33,6 +34,7 @@ OUT_DATA = ROOT / "docs" / "data"
 
 URL_DATOS_BASE = "https://raw.githubusercontent.com/Heszo/monitor-meteo-araucania/datos"
 URL_COMUNAS = "https://raw.githubusercontent.com/Heszo/monitor-meteo-araucania/main/static/comunas_araucania.geojson"
+URL_DMC_RSS = "https://archivos.meteochile.gob.cl/portaldmc/rss/rss.php"
 
 HC_MAX = 8.0
 RAFAGA_MIN = 20.0
@@ -142,6 +144,94 @@ def extraer_sitios_desde_fuentes():
     ns = {}
     exec(compile(r.text, "fuentes.py", "exec"), ns)
     return ns["SITIOS"]
+
+
+def _cap_polygon_to_geom(poly_txt: str):
+    coords = []
+    for par in poly_txt.strip().split():
+        la_s, lo_s = par.split(",")
+        coords.append((float(lo_s), float(la_s)))
+    if len(coords) < 3:
+        return None
+    if coords[0] != coords[-1]:
+        coords.append(coords[0])
+    return Polygon(coords).buffer(0)
+
+
+def _cap_circle_to_geom(circ_txt: str, n_pts: int = 36):
+    partes = circ_txt.strip().split()
+    la_s, lo_s = partes[0].split(",")
+    lat0, lon0 = float(la_s), float(lo_s)
+    rad_km = float(partes[1]) if len(partes) > 1 else 50.0
+    dlat = rad_km / 111.32
+    dlon = rad_km / (111.32 * max(np.cos(np.deg2rad(lat0)), 0.1))
+    ang = np.linspace(0, 2 * np.pi, n_pts, endpoint=False)
+    coords = [(lon0 + dlon * np.cos(a), lat0 + dlat * np.sin(a)) for a in ang]
+    coords.append(coords[0])
+    return Polygon(coords)
+
+
+def actualizar_dmc_alertas() -> list[dict]:
+    """Descarga y parsea el feed RSS/CAP oficial de Avisos, Alertas y Alarmas de la DMC."""
+    features = []
+    try:
+        rss_resp = requests.get(URL_DMC_RSS, timeout=20)
+        rss_resp.raise_for_status()
+        rss_root = ET.fromstring(rss_resp.content)
+    except Exception as ex:
+        print("WARN DMC RSS:", ex)
+        return features
+
+    ns = {"cap": "urn:oasis:names:tc:emergency:cap:1.2"}
+    for item in rss_root.findall("./channel/item"):
+        link = (item.findtext("link") or "").strip()
+        titulo_rss = (item.findtext("title") or "").strip()
+        cat_rss = (item.findtext("category") or "Aviso").strip()
+        if not link:
+            continue
+        try:
+            cap_resp = requests.get(link, timeout=20)
+            cap_resp.raise_for_status()
+            cap_root = ET.fromstring(cap_resp.content)
+        except Exception as ex:
+            print("WARN DMC CAP:", link, ex)
+            continue
+
+        info = cap_root.find("cap:info", ns)
+        if info is None:
+            continue
+        props_base = {
+            "tipo": cat_rss,
+            "titulo": titulo_rss or (info.findtext("cap:headline", "", ns) or "").strip(),
+            "evento": (info.findtext("cap:event", "", ns) or "").strip(),
+            "severidad": (info.findtext("cap:severity", "", ns) or "").strip(),
+            "urgencia": (info.findtext("cap:urgency", "", ns) or "").strip(),
+            "certeza": (info.findtext("cap:certainty", "", ns) or "").strip(),
+            "inicio": (info.findtext("cap:onset", "", ns) or "").strip(),
+            "expira": (info.findtext("cap:expires", "", ns) or "").strip(),
+            "descripcion": (info.findtext("cap:description", "", ns) or "").strip(),
+            "web": (info.findtext("cap:web", "", ns) or "").strip(),
+            "url_xml": link,
+        }
+
+        for area in info.findall("cap:area", ns):
+            area_desc = (area.findtext("cap:areaDesc", "", ns) or "").strip()
+            geoms = []
+            for poly_el in area.findall("cap:polygon", ns):
+                g = _cap_polygon_to_geom(poly_el.text or "")
+                if g is not None and not g.is_empty:
+                    geoms.append(g)
+            for circ_el in area.findall("cap:circle", ns):
+                g = _cap_circle_to_geom(circ_el.text or "")
+                if g is not None and not g.is_empty:
+                    geoms.append(g)
+            for g in geoms:
+                features.append({
+                    "type": "Feature",
+                    "properties": props_base | {"area": area_desc},
+                    "geometry": mapping(g.simplify(0.002, preserve_topology=True)),
+                })
+    return features
 
 
 def main():
@@ -333,11 +423,18 @@ def main():
         encoding="utf-8",
     )
 
+    dmc_features = actualizar_dmc_alertas()
+    (OUT_DATA / "dmc_alertas.geojson").write_text(
+        json.dumps({"type": "FeatureCollection", "features": dmc_features}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
     meta_out = {
         "generado_utc": meta["generado"],
         "actualizado_local": f"{desde_local:%Y-%m-%d %H:%M}",
         "dias_boton_rojo": sorted(resumen_dias.keys()),
         "conteos_por_dia": resumen_dias,
+        "dmc_alertas_activas": len(dmc_features),
         "criterio": f"HC <= {HC_MAX}% y Ráfaga >= {RAFAGA_MIN} km/h",
     }
     (OUT_DATA / "meta.json").write_text(json.dumps(meta_out, indent=2, ensure_ascii=False), encoding="utf-8")

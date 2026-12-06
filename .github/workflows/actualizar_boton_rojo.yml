@@ -2,8 +2,8 @@ name: Actualizar Riesgo uso del fuego Araucanía
 
 on:
   schedule:
-    # Todos los días a las 10:00 UTC (07:00 CLT verano / 06:00 CLT invierno)
-    - cron: "0 10 * * *"
+    # Cada 3 horas para mantener al día los pronósticos y avisos/alertas DMC
+    - cron: "0 */3 * * *"
   workflow_dispatch:
 
 permissions:

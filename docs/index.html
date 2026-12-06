@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Botón Rojo — Región de La Araucanía</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: #0f172a; color: #f8fafc; }
+    #map { position: absolute; inset: 0; }
+    .panel {
+      position: absolute; top: 12px; right: 12px; z-index: 1000;
+      width: 310px; background: rgba(15, 23, 42, 0.92); backdrop-filter: blur(8px);
+      border: 1px solid rgba(148, 163, 184, 0.25); border-radius: 10px;
+      padding: 14px; box-shadow: 0 10px 25px rgba(0,0,0,0.45); font-size: 13px;
+    }
+    .panel h1 { font-size: 15px; font-weight: 700; margin-bottom: 4px; color: #f87171; }
+    .meta { font-size: 11px; color: #94a3b8; margin-bottom: 10px; line-height: 1.4; }
+    label { display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: #cbd5e1; margin: 8px 0 4px; }
+    select {
+      width: 100%; padding: 6px 8px; border-radius: 6px; border: 1px solid #334155;
+      background: #1e293b; color: #f8fafc; font-size: 13px;
+    }
+    .legend { margin-top: 12px; border-top: 1px solid rgba(148,163,184,0.2); padding-top: 8px; }
+    .legend-item { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 12px; }
+    .swatch { width: 16px; height: 12px; border-radius: 2px; flex-shrink: 0; }
+    .links { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(148,163,184,0.2); font-size: 11px; color: #94a3b8; }
+    .links a { color: #38bdf8; text-decoration: none; margin-right: 8px; }
+    .links a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <div class="panel">
+    <h1>Botón Rojo — La Araucanía</h1>
+    <div id="meta" class="meta">Cargando metadatos...</div>
+
+    <label for="capa">Capa</label>
+    <select id="capa">
+      <option value="br">Botón Rojo (Horas críticas)</option>
+      <option value="hc">Humedad de Combustible (HC mín.)</option>
+    </select>
+
+    <div id="wrap-fecha">
+      <label for="fecha">Fecha de pronóstico</label>
+      <select id="fecha"></select>
+    </div>
+
+    <div class="legend" id="legend"></div>
+
+    <div class="links">
+      GeoJSON:
+      <a href="data/boton_rojo_diario.geojson" target="_blank">Botón Rojo</a>
+      <a href="data/hc_min_araucania.geojson" target="_blank">HC</a>
+      <a href="data/estaciones_pronostico.geojson" target="_blank">Estaciones</a>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const BR_COLORS = { 1: '#fee5d9', 2: '#fcae91', 3: '#fb6a4a', 4: '#de2d26', 5: '#a50f15' };
+    const HC_COLORS = {
+      1: '#ff00c8', 2: '#850000', 3: '#de1b1e', 4: '#ff6600', 5: '#ffcc00',
+      6: '#ffff00', 7: '#aaff00', 8: '#00e6a9', 9: '#00a9e6', 10: '#005ce6'
+    };
+
+    const map = L.map('map').setView([-38.65, -72.3], 8);
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      attribution: 'Esri World Imagery | Meteo Araucanía'
+    }).addTo(map);
+
+    let brData = null, hcData = null, estLayer = null, activeLayer = null;
+
+    function renderLegend(mode) {
+      const el = document.getElementById('legend');
+      if (mode === 'br') {
+        const labels = {1:'1 hora', 2:'2 horas', 3:'3 horas', 4:'4 horas', 5:'5+ horas'};
+        el.innerHTML = '<label>Horas Botón Rojo</label>' + Object.entries(BR_COLORS).map(([k, c]) =>
+          `<div class="legend-item"><span class="swatch" style="background:${c}"></span>${labels[k]}</div>`
+        ).join('');
+      } else {
+        const labels = {
+          1:'0 - 2 %', 2:'2 - 4 %', 3:'4 - 6 %', 4:'6 - 8 %', 5:'8 - 10 %',
+          6:'10 - 12 %', 7:'12 - 15 %', 8:'15 - 20 %', 9:'20 - 25 %', 10:'Mayor a 25 %'
+        };
+        el.innerHTML = '<label>Humedad Combustible (HC)</label>' + Object.entries(HC_COLORS).map(([k, c]) =>
+          `<div class="legend-item"><span class="swatch" style="background:${c}"></span>${labels[k]}</div>`
+        ).join('');
+      }
+    }
+
+    function updateMap() {
+      if (activeLayer) { map.removeLayer(activeLayer); activeLayer = null; }
+      const mode = document.getElementById('capa').value;
+      document.getElementById('wrap-fecha').style.display = mode === 'br' ? 'block' : 'none';
+      renderLegend(mode);
+
+      if (mode === 'br' && brData) {
+        const selDate = document.getElementById('fecha').value;
+        const filtered = {
+          type: 'FeatureCollection',
+          features: brData.features.filter(f => f.properties.date === selDate)
+        };
+        activeLayer = L.geoJSON(filtered, {
+          style: f => ({
+            fillColor: BR_COLORS[f.properties.horas] || '#a50f15',
+            fillOpacity: 0.78, color: '#ffffff', weight: 0.4, opacity: 0.35
+          }),
+          onEachFeature: (f, layer) => {
+            const p = f.properties;
+            layer.bindPopup(
+              `<b>${p.com}</b> (${p.prov})<br>` +
+              `Fecha: ${p.date}<br>` +
+              `Horas Botón Rojo: <b>${p.horas_max} h</b> (clase ${p.horas})<br>` +
+              `Superficie: ${p.SUM_br_ha.toLocaleString('es-CL')} ha (${(p.proportion*100).toFixed(1)}%)`
+            );
+          }
+        }).addTo(map);
+      } else if (mode === 'hc' && hcData) {
+        activeLayer = L.geoJSON(hcData, {
+          style: f => ({
+            fillColor: HC_COLORS[f.properties.label] || '#005ce6',
+            fillOpacity: 0.72, color: 'transparent', weight: 0
+          }),
+          onEachFeature: (f, layer) => {
+            const p = f.properties;
+            layer.bindPopup(`<b>Humedad de Combustible (HC)</b><br>Rango: <b>${p.rango} %</b><br>Fecha ref.: ${p.date}`);
+          }
+        }).addTo(map);
+      }
+    }
+
+    Promise.all([
+      fetch('data/meta.json').then(r => r.json()),
+      fetch('data/boton_rojo_diario.geojson').then(r => r.json()),
+      fetch('data/hc_min_araucania.geojson').then(r => r.json()),
+      fetch('data/estaciones_pronostico.geojson').then(r => r.json()),
+    ]).then(([meta, br, hc, est]) => {
+      brData = br; hcData = hc;
+      document.getElementById('meta').innerHTML =
+        `Actualizado: <b>${meta.actualizado_local}</b><br>Criterio: ${meta.criterio}`;
+      const sel = document.getElementById('fecha');
+      (meta.dias_boton_rojo || []).forEach(d => {
+        const opt = document.createElement('option');
+        opt.value = d; opt.textContent = d;
+        sel.appendChild(opt);
+      });
+      if (sel.options.length > 0) sel.selectedIndex = sel.options.length - 1;
+
+      estLayer = L.geoJSON(est, {
+        pointToLayer: (f, latlng) => L.circleMarker(latlng, {
+          radius: 4, fillColor: '#38bdf8', color: '#0f172a', weight: 1, fillOpacity: 0.9
+        }),
+        onEachFeature: (f, layer) => {
+          const p = f.properties;
+          layer.bindPopup(
+            `<b>${p.nombre}</b> (${p.comuna})<br>` +
+            `T máx: ${p.temp_max ?? '—'} °C | HR mín: ${p.hr_min ?? '—'} %<br>` +
+            `Viento máx: ${p.viento_max ?? '—'} km/h | Ráfaga: ${p.rafaga_max ?? '—'} km/h`
+          );
+        }
+      }).addTo(map);
+
+      document.getElementById('capa').addEventListener('change', updateMap);
+      document.getElementById('fecha').addEventListener('change', updateMap);
+      updateMap();
+    });
+  </script>
+</body>
+</html>

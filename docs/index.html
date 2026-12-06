@@ -11,19 +11,23 @@
     #map { position: absolute; inset: 0; }
     .panel {
       position: absolute; top: 12px; right: 12px; z-index: 1000;
-      width: 310px; background: rgba(15, 23, 42, 0.92); backdrop-filter: blur(8px);
+      width: 330px; max-height: calc(100vh - 24px); overflow-y: auto;
+      background: rgba(15, 23, 42, 0.93); backdrop-filter: blur(8px);
       border: 1px solid rgba(148, 163, 184, 0.25); border-radius: 10px;
       padding: 14px; box-shadow: 0 10px 25px rgba(0,0,0,0.45); font-size: 13px;
     }
     .panel h1 { font-size: 15px; font-weight: 700; margin-bottom: 4px; color: #f87171; }
     .meta { font-size: 11px; color: #94a3b8; margin-bottom: 10px; line-height: 1.4; }
-    label { display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: #cbd5e1; margin: 8px 0 4px; }
+    label.sec { display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: #cbd5e1; margin: 10px 0 4px; }
     select {
       width: 100%; padding: 6px 8px; border-radius: 6px; border: 1px solid #334155;
       background: #1e293b; color: #f8fafc; font-size: 13px;
     }
-    .legend { margin-top: 12px; border-top: 1px solid rgba(148,163,184,0.2); padding-top: 8px; }
-    .legend-item { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 12px; }
+    .chk-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 12.5px; cursor: pointer; }
+    .chk-row input { accent-color: #f87171; cursor: pointer; }
+    .hint { font-size: 11px; color: #fbbf24; margin-top: 2px; display: none; }
+    .legend { margin-top: 10px; border-top: 1px solid rgba(148,163,184,0.2); padding-top: 8px; }
+    .legend-item { display: flex; align-items: center; gap: 8px; margin: 3px 0; font-size: 12px; }
     .swatch { width: 16px; height: 12px; border-radius: 2px; flex-shrink: 0; }
     .links { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(148,163,184,0.2); font-size: 11px; color: #94a3b8; }
     .links a { color: #38bdf8; text-decoration: none; margin-right: 8px; }
@@ -36,16 +40,32 @@
     <h1>Riesgo uso del fuego — La Araucanía</h1>
     <div id="meta" class="meta">Cargando metadatos...</div>
 
-    <label for="capa">Capa</label>
+    <label class="sec" for="capa">Capa principal</label>
     <select id="capa">
-      <option value="br">Riesgo uso del fuego (Horas críticas)</option>
-      <option value="hc">Humedad de Combustible (HC mín.)</option>
+      <optgroup label="Pronóstico local (actualización diaria)">
+        <option value="br">Riesgo uso del fuego (Horas críticas)</option>
+        <option value="hc">Humedad de Combustible (HC mín.)</option>
+      </optgroup>
+      <optgroup label="Capas Esri CONAF (en vivo)">
+        <option value="esri_hc">CONAF — Humedad Combustible (HC)</option>
+        <option value="esri_hr">CONAF — Humedad Relativa (HR)</option>
+        <option value="esri_pi">CONAF — Probabilidad de Ignición (PI)</option>
+        <option value="esri_tp">CONAF — Temperatura (TP)</option>
+        <option value="esri_vv">CONAF — Velocidad de Viento (VV)</option>
+        <option value="esri_br">CONAF — Botón Rojo</option>
+      </optgroup>
     </select>
 
     <div id="wrap-fecha">
-      <label for="fecha">Fecha de pronóstico</label>
+      <label class="sec" for="fecha">Fecha de pronóstico</label>
       <select id="fecha"></select>
     </div>
+
+    <label class="sec">Capas superpuestas</label>
+    <label class="chk-row"><input type="checkbox" id="chk-est" checked /> Estaciones meteorológicas</label>
+    <label class="chk-row"><input type="checkbox" id="chk-inc" /> CONAF — Reporte de incendios (en vivo)</label>
+    <label class="chk-row"><input type="checkbox" id="chk-roles" /> Roles prediales 2023 (Araucanía)</label>
+    <div id="roles-hint" class="hint">Acerca el mapa (zoom ≥ 12) para visualizar los predios.</div>
 
     <div class="legend" id="legend"></div>
 
@@ -58,36 +78,96 @@
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/esri-leaflet@3.0.12/dist/esri-leaflet.js"></script>
   <script>
-    const BR_COLORS = { 1: '#fee5d9', 2: '#fcae91', 3: '#fb6a4a', 4: '#de2d26', 5: '#a50f15' };
-    const HC_COLORS = {
-      1: '#ff00c8', 2: '#850000', 3: '#de1b1e', 4: '#ff6600', 5: '#ffcc00',
-      6: '#ffff00', 7: '#aaff00', 8: '#00e6a9', 9: '#00a9e6', 10: '#005ce6'
+    const ESRI_BASE = 'https://services5.arcgis.com/A1ELWse9bRAi2JiV/arcgis/rest/services';
+
+    const PALETTES = {
+      br: {
+        title: 'Horas de riesgo',
+        items: [
+          [1, '#fee5d9', '1 hora'], [2, '#fcae91', '2 horas'], [3, '#fb6a4a', '3 horas'],
+          [4, '#de2d26', '4 horas'], [5, '#a50f15', '5+ horas']
+        ]
+      },
+      hc: {
+        title: 'Humedad Combustible (HC)',
+        items: [
+          [1, '#ff00c8', '0 - 2 %'], [2, '#850000', '2 - 4 %'], [3, '#de1b1e', '4 - 6 %'],
+          [4, '#ff6600', '6 - 8 %'], [5, '#ffcc00', '8 - 10 %'], [6, '#ffff00', '10 - 12 %'],
+          [7, '#aaff00', '12 - 15 %'], [8, '#00e6a9', '15 - 20 %'], [9, '#00a9e6', '20 - 25 %'],
+          [10, '#005ce6', 'Mayor a 25 %']
+        ]
+      },
+      esri_hr: {
+        title: 'CONAF — Humedad Relativa (%)',
+        items: [
+          [1, '#ff00c8', '0 - 10 %'], [2, '#850000', '10 - 20 %'], [3, '#de1b1e', '20 - 30 %'],
+          [4, '#ff6600', '30 - 40 %'], [5, '#ffcc00', '40 - 50 %'], [6, '#fff700', '50 - 60 %'],
+          [7, '#33c208', '60 - 70 %'], [8, '#065900', '70 - 80 %'], [9, '#5da1cf', '80 - 90 %'],
+          [10, '#0037ff', '90 - 100 %']
+        ]
+      },
+      esri_pi: {
+        title: 'CONAF — Probabilidad de Ignición (%)',
+        items: [
+          [10, '#bf78e3', '1 - 10 %'], [20, '#0073ff', '11 - 20 %'], [30, '#00b2ff', '21 - 30 %'],
+          [40, '#00eeff', '31 - 40 %'], [50, '#249900', '41 - 50 %'], [60, '#fbff00', '51 - 60 %'],
+          [70, '#ffcc00', '61 - 70 %'], [80, '#ff9900', '71 - 80 %'], [90, '#ff6600', '81 - 90 %'],
+          [100, '#f01811', '91 - 100 %']
+        ]
+      },
+      esri_tp: {
+        title: 'CONAF — Temperatura (°C)',
+        items: [
+          [1, '#0037ff', 'Menor a 0 °C'], [2, '#5da1cf', '0 - 5 °C'], [3, '#065900', '5 - 10 °C'],
+          [4, '#33c208', '10 - 15 °C'], [5, '#fff700', '15 - 20 °C'], [6, '#ffcc00', '20 - 25 °C'],
+          [7, '#ff6600', '25 - 30 °C'], [8, '#de1b1e', '30 - 35 °C'], [9, '#850000', 'Mayor a 35 °C']
+        ]
+      },
+      esri_vv: {
+        title: 'CONAF — Velocidad de Viento (km/h)',
+        items: [
+          [1, '#5da1cf', 'Calmo'], [2, '#065c00', '3 - 5 km/h'], [3, '#249900', '5 - 10 km/h'],
+          [4, '#b2de8a', '10 - 15 km/h'], [5, '#fff700', '15 - 20 km/h'], [6, '#ffcc00', '20 - 25 km/h'],
+          [7, '#ff6600', '25 - 30 km/h'], [8, '#e31b1f', 'Mayor a 30 km/h']
+        ]
+      }
+    };
+    PALETTES.esri_hc = PALETTES.hc;
+    PALETTES.esri_br = { title: 'CONAF — Botón Rojo (horas)', items: PALETTES.br.items };
+
+    const ESRI_SERVICES = {
+      esri_hc: { url: `${ESRI_BASE}/HC/FeatureServer/0`, field: 'label', pal: PALETTES.esri_hc, name: 'Humedad Combustible (HC)' },
+      esri_hr: { url: `${ESRI_BASE}/HR/FeatureServer/0`, field: 'label', pal: PALETTES.esri_hr, name: 'Humedad Relativa (HR)' },
+      esri_pi: { url: `${ESRI_BASE}/PI/FeatureServer/0`, field: 'label', pal: PALETTES.esri_pi, name: 'Probabilidad de Ignición (PI)' },
+      esri_tp: { url: `${ESRI_BASE}/TP/FeatureServer/0`, field: 'label', pal: PALETTES.esri_tp, name: 'Temperatura (TP)' },
+      esri_vv: { url: `${ESRI_BASE}/VV/FeatureServer/0`, field: 'label', pal: PALETTES.esri_vv, name: 'Velocidad de Viento (VV)' },
+      esri_br: { url: `${ESRI_BASE}/Boton_Rojo/FeatureServer/0`, field: 'horas', pal: PALETTES.esri_br, name: 'Botón Rojo CONAF' }
     };
 
     const map = L.map('map').setView([-38.65, -72.3], 8);
     L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-      attribution: 'Esri World Imagery | Meteo Araucanía'
+      attribution: 'Esri World Imagery | CONAF / Meteo Araucanía'
     }).addTo(map);
 
-    let brData = null, hcData = null, estLayer = null, activeLayer = null;
+    let brData = null, hcData = null, estLayer = null, incLayer = null, activeLayer = null;
+
+    function colorLookup(pal, val) {
+      const found = pal.items.find(it => it[0] === val);
+      return found ? found[1] : '#94a3b8';
+    }
+    function labelLookup(pal, val) {
+      const found = pal.items.find(it => it[0] === val);
+      return found ? found[2] : String(val);
+    }
 
     function renderLegend(mode) {
+      const pal = PALETTES[mode];
       const el = document.getElementById('legend');
-      if (mode === 'br') {
-        const labels = {1:'1 hora', 2:'2 horas', 3:'3 horas', 4:'4 horas', 5:'5+ horas'};
-        el.innerHTML = '<label>Horas de riesgo</label>' + Object.entries(BR_COLORS).map(([k, c]) =>
-          `<div class="legend-item"><span class="swatch" style="background:${c}"></span>${labels[k]}</div>`
-        ).join('');
-      } else {
-        const labels = {
-          1:'0 - 2 %', 2:'2 - 4 %', 3:'4 - 6 %', 4:'6 - 8 %', 5:'8 - 10 %',
-          6:'10 - 12 %', 7:'12 - 15 %', 8:'15 - 20 %', 9:'20 - 25 %', 10:'Mayor a 25 %'
-        };
-        el.innerHTML = '<label>Humedad Combustible (HC)</label>' + Object.entries(HC_COLORS).map(([k, c]) =>
-          `<div class="legend-item"><span class="swatch" style="background:${c}"></span>${labels[k]}</div>`
-        ).join('');
-      }
+      el.innerHTML = `<label class="sec">${pal.title}</label>` + pal.items.map(([, c, lbl]) =>
+        `<div class="legend-item"><span class="swatch" style="background:${c}"></span>${lbl}</div>`
+      ).join('');
     }
 
     function updateMap() {
@@ -104,14 +184,13 @@
         };
         activeLayer = L.geoJSON(filtered, {
           style: f => ({
-            fillColor: BR_COLORS[f.properties.horas] || '#a50f15',
+            fillColor: colorLookup(PALETTES.br, f.properties.horas),
             fillOpacity: 0.78, color: '#ffffff', weight: 0.4, opacity: 0.35
           }),
           onEachFeature: (f, layer) => {
             const p = f.properties;
             layer.bindPopup(
-              `<b>${p.com}</b> (${p.prov})<br>` +
-              `Fecha: ${p.date}<br>` +
+              `<b>${p.com}</b> (${p.prov})<br>Fecha: ${p.date}<br>` +
               `Horas críticas: <b>${p.horas_max} h</b> (nivel ${p.horas})<br>` +
               `Superficie: ${p.SUM_br_ha.toLocaleString('es-CL')} ha (${(p.proportion*100).toFixed(1)}%)`
             );
@@ -120,7 +199,7 @@
       } else if (mode === 'hc' && hcData) {
         activeLayer = L.geoJSON(hcData, {
           style: f => ({
-            fillColor: HC_COLORS[f.properties.label] || '#005ce6',
+            fillColor: colorLookup(PALETTES.hc, f.properties.label),
             fillOpacity: 0.72, color: 'transparent', weight: 0
           }),
           onEachFeature: (f, layer) => {
@@ -128,7 +207,86 @@
             layer.bindPopup(`<b>Humedad de Combustible (HC)</b><br>Rango: <b>${p.rango} %</b><br>Fecha ref.: ${p.date}`);
           }
         }).addTo(map);
+      } else if (ESRI_SERVICES[mode]) {
+        const cfg = ESRI_SERVICES[mode];
+        activeLayer = L.esri.featureLayer({
+          url: cfg.url,
+          style: f => ({
+            fillColor: colorLookup(cfg.pal, f.properties[cfg.field]),
+            fillOpacity: 0.68, color: 'transparent', weight: 0
+          }),
+          onEachFeature: (f, layer) => {
+            const p = f.properties;
+            const val = p[cfg.field];
+            const extra = p.com ? `<br>Comuna: <b>${p.com}</b> (${(p.proportion*100||0).toFixed(1)}%)` : '';
+            layer.bindPopup(`<b>${cfg.name}</b><br>Valor/Rango: <b>${labelLookup(cfg.pal, val)}</b><br>Fecha: ${p.date || '—'}${extra}`);
+          }
+        }).addTo(map);
       }
+    }
+
+    // --- Roles 2023 por teselas ---
+    let rolesIndex = null;
+    const rolesGroup = L.layerGroup().addTo(map);
+    const rolesCache = {};
+
+    async function updateRoles() {
+      const checked = document.getElementById('chk-roles').checked;
+      const hint = document.getElementById('roles-hint');
+      rolesGroup.clearLayers();
+      if (!checked) { hint.style.display = 'none'; return; }
+      if (map.getZoom() < 12) { hint.style.display = 'block'; return; }
+      hint.style.display = 'none';
+
+      if (!rolesIndex) {
+        try {
+          rolesIndex = new Set((await fetch('data/roles_tiles/index.json').then(r => r.json())).tiles);
+        } catch (e) { return; }
+      }
+      const b = map.getBounds();
+      const step = 0.1;
+      const ixMin = Math.floor(b.getWest() / step), ixMax = Math.floor(b.getEast() / step);
+      const iyMin = Math.floor(b.getSouth() / step), iyMax = Math.floor(b.getNorth() / step);
+
+      for (let iy = iyMin; iy <= iyMax; iy++) {
+        for (let ix = ixMin; ix <= ixMax; ix++) {
+          const key = `${iy}_${ix}`;
+          if (!rolesIndex.has(key)) continue;
+          if (!rolesCache[key]) {
+            rolesCache[key] = fetch(`data/roles_tiles/${key}.geojson`).then(r => r.json());
+          }
+          const gj = await rolesCache[key];
+          if (!document.getElementById('chk-roles').checked || map.getZoom() < 12) return;
+          L.geoJSON(gj, {
+            style: { color: '#38bdf8', weight: 1, fillColor: '#38bdf8', fillOpacity: 0.08 },
+            onEachFeature: (f, lyr) => {
+              const p = f.properties;
+              lyr.bindPopup(`<b>ROL: ${p.ROL}</b><br>Comuna: ${p.COM}<br>Predio: ${p.NOM || '—'}`);
+            }
+          }).addTo(rolesGroup);
+        }
+      }
+    }
+
+    // --- Reporte de incendios CONAF ---
+    function updateIncendios() {
+      if (incLayer) { map.removeLayer(incLayer); incLayer = null; }
+      if (!document.getElementById('chk-inc').checked) return;
+      incLayer = L.esri.featureLayer({
+        url: `${ESRI_BASE}/incendios_base/FeatureServer/0`,
+        pointToLayer: (f, latlng) => L.circleMarker(latlng, {
+          radius: 6, fillColor: '#ef4444', color: '#fef08a', weight: 1.5, fillOpacity: 0.9
+        }),
+        onEachFeature: (f, lyr) => {
+          const p = f.properties;
+          lyr.bindPopup(
+            `<b>Incendio: ${p.nombre || p.id}</b><br>` +
+            `Estado: <b>${p.estado || '—'}</b><br>` +
+            `Superficie: ${p.sup_total ?? '—'} ha<br>` +
+            `Inicio: ${p.f_inicio ? new Date(p.f_inicio).toLocaleString('es-CL') : '—'}`
+          );
+        }
+      }).addTo(map);
     }
 
     Promise.all([
@@ -164,6 +322,13 @@
 
       document.getElementById('capa').addEventListener('change', updateMap);
       document.getElementById('fecha').addEventListener('change', updateMap);
+      document.getElementById('chk-est').addEventListener('change', e => {
+        if (e.target.checked) estLayer.addTo(map); else map.removeLayer(estLayer);
+      });
+      document.getElementById('chk-inc').addEventListener('change', updateIncendios);
+      document.getElementById('chk-roles').addEventListener('change', updateRoles);
+      map.on('moveend zoomend', updateRoles);
+
       updateMap();
     });
   </script>

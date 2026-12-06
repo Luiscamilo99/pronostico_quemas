@@ -63,6 +63,7 @@
 
     <label class="sec">Capas superpuestas</label>
     <label class="chk-row"><input type="checkbox" id="chk-est" checked /> Estaciones meteorológicas</label>
+    <label class="chk-row"><input type="checkbox" id="chk-lim" checked /> Límites Chile (Com. / Prov. / Reg.)</label>
     <label class="chk-row"><input type="checkbox" id="chk-inc" /> CONAF — Reporte de incendios (en vivo)</label>
     <label class="chk-row"><input type="checkbox" id="chk-roles" /> Roles prediales 2023 (Araucanía)</label>
     <div id="roles-hint" class="hint">Acerca el mapa (zoom ≥ 12) para visualizar los predios.</div>
@@ -199,7 +200,7 @@
       attribution: 'Esri World Imagery | CONAF / Meteo Araucanía'
     }).addTo(map);
 
-    let brData = null, hcData = null, estLayer = null, incLayer = null, activeLayer = null;
+    let brData = null, hcData = null, estLayer = null, limLayer = null, incLayer = null, activeLayer = null;
 
     function colorLookup(pal, val) {
       const found = pal.items.find(it => it[0] === val);
@@ -321,6 +322,25 @@
       }
     }
 
+    // --- Límites Chile (Comunal / Provincial / Regional) ---
+    function updateLimites() {
+      if (limLayer) { map.removeLayer(limLayer); limLayer = null; }
+      if (!document.getElementById('chk-lim').checked) return;
+      limLayer = L.esri.featureLayer({
+        url: `${ESRI_BASE}/limites_chile/FeatureServer/0`,
+        style: f => {
+          const t = f.properties.tipo;
+          if (t === 1) return { color: '#f8fafc', weight: 2.2, opacity: 0.9 };
+          if (t === 2) return { color: '#facc15', weight: 1.8, opacity: 0.85 };
+          if (t === 3) return { color: '#e2e8f0', weight: 1.2, dashArray: '5,4', opacity: 0.75 };
+          return { color: '#cbd5e1', weight: 0.8, opacity: 0.55 };
+        },
+        onEachFeature: (f, lyr) => {
+          lyr.bindPopup(`<b>Límite ${f.properties.nombre || ''}</b>`);
+        }
+      }).addTo(map);
+    }
+
     // --- Reporte de incendios CONAF ---
     function updateIncendios() {
       if (incLayer) { map.removeLayer(incLayer); incLayer = null; }
@@ -374,10 +394,12 @@
       document.getElementById('chk-est').addEventListener('change', e => {
         if (e.target.checked) estLayer.addTo(map); else map.removeLayer(estLayer);
       });
+      document.getElementById('chk-lim').addEventListener('change', updateLimites);
       document.getElementById('chk-inc').addEventListener('change', updateIncendios);
       document.getElementById('chk-roles').addEventListener('change', updateRoles);
       map.on('moveend zoomend', updateRoles);
 
+      updateLimites();
       await populateDatesForMode(document.getElementById('capa').value);
       updateMap();
     });

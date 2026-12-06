@@ -9,7 +9,9 @@ Uso:
 """
 import json
 import math
+import re
 import shutil
+import unicodedata
 from pathlib import Path
 
 from osgeo import ogr
@@ -20,6 +22,15 @@ ROOT = Path(__file__).resolve().parent.parent
 SHP_PATH = ROOT / "capas" / "roles 2023" / "ARA_ROLES_2023_CONSOLIDADO.shp"
 OUT_TILES = ROOT / "docs" / "data" / "roles_tiles"
 STEP = 0.1
+
+
+def norm_txt(s: str) -> str:
+    s = unicodedata.normalize("NFD", str(s or "").strip().upper())
+    return "".join(c for c in s if unicodedata.category(c) != "Mn")
+
+
+def norm_comuna_slug(s: str) -> str:
+    return re.sub(r"[^A-Z0-9]+", "_", norm_txt(s)).strip("_")
 
 
 def round_coords(obj, ndigits=5):
@@ -39,6 +50,7 @@ def main():
     lyr = ds.GetLayer(0)
 
     tiles = {}
+    idx_comuna = {}
     total = 0
     for feat in lyr:
         geom = feat.GetGeometryRef()
@@ -49,6 +61,7 @@ def main():
         cy = 0.5 * (env[2] + env[3])
         ix = math.floor(cx / STEP)
         iy = math.floor(cy / STEP)
+        tile_key = f"{iy}_{ix}"
 
         simp = geom.SimplifyPreserveTopology(0.00005)
         if simp is None or simp.IsEmpty():
@@ -56,9 +69,11 @@ def main():
         gj_geom = json.loads(simp.ExportToJson())
         gj_geom["coordinates"] = round_coords(gj_geom["coordinates"], 5)
 
+        rol_raw = (feat.GetField("ROL") or "").strip()
+        com_raw = (feat.GetField("DESCCOM") or "").strip()
         props = {
-            "ROL": feat.GetField("ROL") or "",
-            "COM": feat.GetField("DESCCOM") or "",
+            "ROL": rol_raw,
+            "COM": com_raw,
             "NOM": feat.GetField("NOMBPRE") or "",
         }
         tiles.setdefault((iy, ix), []).append({
@@ -66,6 +81,12 @@ def main():
             "properties": props,
             "geometry": gj_geom,
         })
+        if com_raw and rol_raw:
+            c_slug = norm_comuna_slug(com_raw)
+            r_norm = norm_txt(rol_raw)
+            idx_comuna.setdefault(c_slug, {}).setdefault(r_norm, [])
+            if tile_key not in idx_comuna[c_slug][r_norm]:
+                idx_comuna[c_slug][r_norm].append(tile_key)
         total += 1
 
     ds = None
@@ -83,7 +104,11 @@ def main():
         index["tiles"].append(f"{iy}_{ix}")
 
     (OUT_TILES / "index.json").write_text(json.dumps(index, separators=(",", ":")), encoding="utf-8")
-    print(f"ROLES TILES OK: predios={total}, tiles={len(tiles)}, max_tile_kb={max_bytes/1024:.1f}")
+    for c_slug, mapping_rol in idx_comuna.items():
+        (OUT_TILES / f"idx_{c_slug}.json").write_text(
+            json.dumps(mapping_rol, separators=(",", ":"), ensure_ascii=False), encoding="utf-8"
+        )
+    print(f"ROLES TILES OK: predios={total}, tiles={len(tiles)}, comunas_idx={len(idx_comuna)}, max_tile_kb={max_bytes/1024:.1f}")
 
 
 if __name__ == "__main__":

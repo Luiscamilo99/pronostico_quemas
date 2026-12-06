@@ -1,4 +1,4 @@
-name: Actualizar Botón Rojo Araucanía
+name: Actualizar Riesgo uso del fuego Araucanía
 
 on:
   schedule:
@@ -24,7 +24,7 @@ jobs:
       - name: Instalar dependencias
         run: pip install -r requirements_web.txt
 
-      - name: Generar GeoJSON diarios de Botón Rojo y HC
+      - name: Generar GeoJSON diarios de Riesgo uso del fuego y HC
         run: python scripts/actualizar_capas_web.py
 
       - name: Publicar actualización en docs/data
@@ -35,6 +35,6 @@ jobs:
           if git diff --cached --quiet; then
             echo "Sin cambios en los GeoJSON."
           else
-            git commit -m "Actualiza Botón Rojo Araucanía ($(date -u +%Y-%m-%dT%H:%MZ))"
+            git commit -m "Actualiza Riesgo uso del fuego Araucanía ($(date -u +%Y-%m-%dT%H:%MZ))"
             git push
           fi

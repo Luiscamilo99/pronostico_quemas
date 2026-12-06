@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Botón Rojo — Región de La Araucanía</title>
+  <title>Riesgo uso del fuego — Región de La Araucanía</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -33,12 +33,12 @@
 <body>
   <div id="map"></div>
   <div class="panel">
-    <h1>Botón Rojo — La Araucanía</h1>
+    <h1>Riesgo uso del fuego — La Araucanía</h1>
     <div id="meta" class="meta">Cargando metadatos...</div>
 
     <label for="capa">Capa</label>
     <select id="capa">
-      <option value="br">Botón Rojo (Horas críticas)</option>
+      <option value="br">Riesgo uso del fuego (Horas críticas)</option>
       <option value="hc">Humedad de Combustible (HC mín.)</option>
     </select>
 
@@ -51,7 +51,7 @@
 
     <div class="links">
       GeoJSON:
-      <a href="data/boton_rojo_diario.geojson" target="_blank">Botón Rojo</a>
+      <a href="data/boton_rojo_diario.geojson" target="_blank">Riesgo uso del fuego</a>
       <a href="data/hc_min_araucania.geojson" target="_blank">HC</a>
       <a href="data/estaciones_pronostico.geojson" target="_blank">Estaciones</a>
     </div>
@@ -76,7 +76,7 @@
       const el = document.getElementById('legend');
       if (mode === 'br') {
         const labels = {1:'1 hora', 2:'2 horas', 3:'3 horas', 4:'4 horas', 5:'5+ horas'};
-        el.innerHTML = '<label>Horas Botón Rojo</label>' + Object.entries(BR_COLORS).map(([k, c]) =>
+        el.innerHTML = '<label>Horas de riesgo</label>' + Object.entries(BR_COLORS).map(([k, c]) =>
           `<div class="legend-item"><span class="swatch" style="background:${c}"></span>${labels[k]}</div>`
         ).join('');
       } else {
@@ -112,7 +112,7 @@
             layer.bindPopup(
               `<b>${p.com}</b> (${p.prov})<br>` +
               `Fecha: ${p.date}<br>` +
-              `Horas Botón Rojo: <b>${p.horas_max} h</b> (clase ${p.horas})<br>` +
+              `Horas críticas: <b>${p.horas_max} h</b> (nivel ${p.horas})<br>` +
               `Superficie: ${p.SUM_br_ha.toLocaleString('es-CL')} ha (${(p.proportion*100).toFixed(1)}%)`
             );
           }

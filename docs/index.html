@@ -87,7 +87,11 @@
       <div id="kmz-filters" style="display:none;margin-top:4px;">
         <label class="chk-row"><input type="checkbox" id="chk-saq-plan" checked /> Planes de Quema <span id="cnt-plan" style="color:#f59e0b;"></span></label>
         <label class="chk-row"><input type="checkbox" id="chk-saq-aviso" checked /> Avisos de Quema <span id="cnt-aviso" style="color:#22d3ee;"></span></label>
-        <div style="font-size:10.5px;color:#94a3b8;margin-top:3px;">Haz clic en un punto para seleccionar su ROL por ubicación (azul) y por ROL+Comuna (amarillo), o verde si coinciden.</div>
+        <div style="font-size:10.5px;color:#cbd5e1;margin-top:4px;">
+          <span style="color:#22c55e;font-weight:700;">■ Verde:</span> calza ubicación y ROL
+          &nbsp;|&nbsp;
+          <span style="color:#facc15;font-weight:700;">■ Amarillo:</span> no calza
+        </div>
       </div>
     </div>
 
@@ -564,40 +568,23 @@
       return matches;
     }
 
-    async function selectRolesForPoint(pt, marker) {
-      selRolLayer.clearLayers();
+    async function evaluatePointRoles(pt) {
       const locFeat = await findRolByLocation(pt.lon, pt.lat);
       const attrFeats = await findRolByAttr(pt.comuna, pt.rol);
-
-      const sameMatch = locFeat && attrFeats.some(f =>
+      const sameMatch = Boolean(locFeat && attrFeats.some(f =>
         normTxt(f.properties.ROL) === normTxt(locFeat.properties.ROL) &&
         normComunaSlug(f.properties.COM) === normComunaSlug(locFeat.properties.COM)
-      );
+      ));
+      return { locFeat, attrFeats, sameMatch };
+    }
 
-      if (sameMatch) {
-        L.geoJSON(locFeat, {
-          style: { color: '#22c55e', weight: 3, fillColor: '#22c55e', fillOpacity: 0.25 }
-        }).bindPopup(`<b>Coincide Ubicación y ROL</b><br>ROL: ${locFeat.properties.ROL}<br>Comuna: ${locFeat.properties.COM}`).addTo(selRolLayer);
-      } else {
-        if (locFeat) {
-          L.geoJSON(locFeat, {
-            style: { color: '#38bdf8', weight: 3, fillColor: '#38bdf8', fillOpacity: 0.22 }
-          }).bindPopup(`<b>ROL según ubicación</b><br>ROL: ${locFeat.properties.ROL}<br>Comuna: ${locFeat.properties.COM}`).addTo(selRolLayer);
-        }
-        attrFeats.forEach(f => {
-          L.geoJSON(f, {
-            style: { color: '#facc15', weight: 3, fillColor: '#facc15', fillOpacity: 0.22, dashArray: '5,4' }
-          }).bindPopup(`<b>ROL declarado (${f.properties.COM})</b><br>ROL: ${f.properties.ROL}`).addTo(selRolLayer);
-        });
-      }
-
-      const locTxt = locFeat ? `${locFeat.properties.ROL} (${locFeat.properties.COM})` : 'Fuera de predios';
-      const attrTxt = attrFeats.length ? attrFeats.map(f => `${f.properties.ROL} (${f.properties.COM})`).join(', ') : 'No encontrado en comuna';
-      const statusHtml = sameMatch
-        ? `<span style="color:#16a34a;font-weight:700;">✔ Coincide ubicación y ROL</span>`
-        : `<span style="color:#0284c7;">Ubicación:</span> ${locTxt}<br><span style="color:#ca8a04;">Por ROL+Comuna:</span> ${attrTxt}`;
-
-      marker.setPopupContent(
+    function popupHtmlForPoint(pt, res) {
+      const locTxt = res.locFeat ? `${res.locFeat.properties.ROL} (${res.locFeat.properties.COM})` : 'Fuera de predios';
+      const attrTxt = res.attrFeats.length ? res.attrFeats.map(f => `${f.properties.ROL} (${f.properties.COM})`).join(', ') : 'No encontrado en comuna';
+      const statusHtml = res.sameMatch
+        ? `<span style="color:#16a34a;font-weight:700;">✔ Calza ubicación y ROL</span>`
+        : `<span style="color:#ca8a04;font-weight:700;">⚠ No calza</span><br><span style="color:#0284c7;">Ubicación:</span> ${locTxt}<br><span style="color:#ca8a04;">Por ROL+Comuna:</span> ${attrTxt}`;
+      return (
         `<b>${pt.tipoAv}</b> · N° ${pt.numAviso}<br>` +
         `<b>Comuna:</b> ${pt.comuna} | <b>ROL decl.:</b> ${pt.rol}<br>` +
         `<b>Predio:</b> ${pt.predio} (${pt.supQuema} ha)<br>` +
@@ -606,21 +593,74 @@
       );
     }
 
-    function renderSaqPoints() {
+    async function renderSaqPointsAndRoles() {
       saqLayer.clearLayers();
+      selRolLayer.clearLayers();
       const showPlan = document.getElementById('chk-saq-plan').checked;
       const showAviso = document.getElementById('chk-saq-aviso').checked;
-      saqPuntos.forEach(pt => {
+      const visibles = saqPuntos.filter(pt => {
         const esPlan = normTxt(pt.tipoAv).includes('PLAN');
-        if ((esPlan && !showPlan) || (!esPlan && !showAviso)) return;
-        const color = esPlan ? '#f59e0b' : '#22d3ee';
-        const m = L.circleMarker([pt.lat, pt.lon], {
-          radius: 5.5, fillColor: color, color: '#0f172a', weight: 1.2, fillOpacity: 0.92
-        });
-        m.bindPopup(`<b>${pt.tipoAv}</b><br>Buscando ROL...`);
-        m.on('click', () => selectRolesForPoint(pt, m));
-        m.addTo(saqLayer);
+        return (esPlan && showPlan) || (!esPlan && showAviso);
       });
+
+      const statusEl = document.getElementById('kmz-status');
+      const total = visibles.length;
+      if (!total) return;
+
+      let done = 0, calzan = 0, noCalzan = 0;
+      const drawnGreen = new Set();
+      const drawnYellow = new Set();
+
+      // Procesar en lotes para cargar teselas e índices en paralelo sin congelar el navegador
+      const BATCH = 20;
+      for (let i = 0; i < total; i += BATCH) {
+        const slice = visibles.slice(i, i + BATCH);
+        const results = await Promise.all(slice.map(async pt => ({ pt, res: await evaluatePointRoles(pt) })));
+        for (const { pt, res } of results) {
+          done++;
+          const esPlan = normTxt(pt.tipoAv).includes('PLAN');
+          const ptColor = esPlan ? '#f59e0b' : '#22d3ee';
+          const ringColor = res.sameMatch ? '#22c55e' : '#facc15';
+
+          if (res.sameMatch) {
+            calzan++;
+            const k = `${normComunaSlug(res.locFeat.properties.COM)}|${normTxt(res.locFeat.properties.ROL)}`;
+            if (!drawnGreen.has(k)) {
+              drawnGreen.add(k);
+              L.geoJSON(res.locFeat, {
+                style: { color: '#22c55e', weight: 2.2, fillColor: '#22c55e', fillOpacity: 0.28 }
+              }).bindPopup(`<b>✔ Calza ubicación y ROL</b><br>ROL: ${res.locFeat.properties.ROL}<br>Comuna: ${res.locFeat.properties.COM}`).addTo(selRolLayer);
+            }
+          } else {
+            noCalzan++;
+            if (res.locFeat) {
+              const kLoc = `LOC|${normComunaSlug(res.locFeat.properties.COM)}|${normTxt(res.locFeat.properties.ROL)}`;
+              if (!drawnYellow.has(kLoc)) {
+                drawnYellow.add(kLoc);
+                L.geoJSON(res.locFeat, {
+                  style: { color: '#facc15', weight: 2.2, fillColor: '#facc15', fillOpacity: 0.25 }
+                }).bindPopup(`<b>⚠ No calza (ROL en ubicación)</b><br>ROL ubicación: ${res.locFeat.properties.ROL} (${res.locFeat.properties.COM})<br>ROL declarado: ${pt.rol} (${pt.comuna})`).addTo(selRolLayer);
+              }
+            }
+            res.attrFeats.forEach(f => {
+              const kAttr = `ATTR|${normComunaSlug(f.properties.COM)}|${normTxt(f.properties.ROL)}`;
+              if (!drawnYellow.has(kAttr)) {
+                drawnYellow.add(kAttr);
+                L.geoJSON(f, {
+                  style: { color: '#facc15', weight: 2.2, fillColor: '#facc15', fillOpacity: 0.22, dashArray: '5,4' }
+                }).bindPopup(`<b>⚠ No calza (ROL declarado)</b><br>ROL: ${f.properties.ROL} (${f.properties.COM})`).addTo(selRolLayer);
+              }
+            });
+          }
+
+          const m = L.circleMarker([pt.lat, pt.lon], {
+            radius: 5.5, fillColor: ptColor, color: ringColor, weight: 2, fillOpacity: 0.92
+          });
+          m.bindPopup(popupHtmlForPoint(pt, res));
+          m.addTo(saqLayer);
+        }
+        statusEl.innerHTML = `Cruce Roles: ${done}/${total} · <span style="color:#22c55e;">✔ ${calzan}</span> | <span style="color:#facc15;">⚠ ${noCalzan}</span>`;
+      }
     }
 
     function parseKmlText(kmlStr) {
@@ -682,13 +722,13 @@
         document.getElementById('cnt-aviso').textContent = `(${nAviso})`;
         document.getElementById('kmz-filters').style.display = 'block';
         selRolLayer.clearLayers();
-        renderSaqPoints();
+        renderSaqPointsAndRoles();
       } catch (err) {
         document.getElementById('kmz-status').textContent = 'Error al leer archivo: ' + err.message;
       }
     });
-    document.getElementById('chk-saq-plan').addEventListener('change', renderSaqPoints);
-    document.getElementById('chk-saq-aviso').addEventListener('change', renderSaqPoints);
+    document.getElementById('chk-saq-plan').addEventListener('change', renderSaqPointsAndRoles);
+    document.getElementById('chk-saq-aviso').addEventListener('change', renderSaqPointsAndRoles);
 
     // --- Reporte de incendios CONAF ---
     function updateIncendios() {

@@ -112,6 +112,12 @@
       background: #2563eb; color: #fff; font-size: 11.5px; font-weight: 600; cursor: pointer;
     }
     .tool-box .btn-sm.sec { background: #475569; margin-left: 4px; }
+    #drop-overlay {
+      position: absolute; inset: 0; z-index: 1500; display: none;
+      background: rgba(15, 23, 42, 0.78); backdrop-filter: blur(4px);
+      border: 3px dashed #38bdf8; align-items: center; justify-content: center;
+      font-size: 18px; font-weight: 700; color: #f8fafc; pointer-events: none;
+    }
   </style>
 </head>
 <body>
@@ -125,6 +131,7 @@
 
   <div id="view-mapa" class="view">
     <div id="map"></div>
+    <div id="drop-overlay">Suelta aquí el archivo .KMZ o .KML de Quemas (SAQ)</div>
     <div class="gis-tools">
       <button class="tool-btn" id="tool-dist" title="Medir distancia entre puntos">📏 Distancia</button>
       <button class="tool-btn" id="tool-area" title="Medir superficie en ha y km²">📐 Área</button>
@@ -1050,8 +1057,7 @@
       return pts;
     }
 
-    document.getElementById('kmz-file').addEventListener('change', async e => {
-      const file = e.target.files[0];
+    async function handleSaqFile(file) {
       if (!file) return;
       document.getElementById('kmz-status').textContent = 'Leyendo archivo...';
       try {
@@ -1061,8 +1067,10 @@
           const kmlName = Object.keys(zip.files).find(n => n.toLowerCase().endsWith('.kml'));
           if (!kmlName) throw new Error('Sin .kml dentro del .kmz');
           kmlStr = await zip.files[kmlName].async('string');
-        } else {
+        } else if (file.name.toLowerCase().endsWith('.kml')) {
           kmlStr = await file.text();
+        } else {
+          throw new Error('Formato no soportado (usa .kmz o .kml)');
         }
         saqPuntos = parseKmlText(kmlStr);
         const nPlan = saqPuntos.filter(p => normTxt(p.tipoAv).includes('PLAN')).length;
@@ -1076,6 +1084,32 @@
       } catch (err) {
         document.getElementById('kmz-status').textContent = 'Error al leer archivo: ' + err.message;
       }
+    }
+
+    document.getElementById('kmz-file').addEventListener('change', e => handleSaqFile(e.target.files[0]));
+
+    const viewMapa = document.getElementById('view-mapa');
+    const dropOverlay = document.getElementById('drop-overlay');
+    let dragCounter = 0;
+    viewMapa.addEventListener('dragenter', e => {
+      e.preventDefault();
+      dragCounter++;
+      dropOverlay.style.display = 'flex';
+    });
+    viewMapa.addEventListener('dragover', e => {
+      e.preventDefault();
+    });
+    viewMapa.addEventListener('dragleave', e => {
+      e.preventDefault();
+      dragCounter--;
+      if (dragCounter <= 0) { dragCounter = 0; dropOverlay.style.display = 'none'; }
+    });
+    viewMapa.addEventListener('drop', e => {
+      e.preventDefault();
+      dragCounter = 0;
+      dropOverlay.style.display = 'none';
+      const file = e.dataTransfer?.files?.[0];
+      if (file) handleSaqFile(file);
     });
     document.getElementById('chk-saq-plan').addEventListener('change', renderSaqPointsAndRoles);
     document.getElementById('chk-saq-aviso').addEventListener('change', renderSaqPointsAndRoles);

@@ -48,9 +48,10 @@
     table.tbl th, table.tbl td { padding: 7px 9px; border-bottom: 1px solid #334155; text-align: left; }
     table.tbl th { background: #0b1120; color: #cbd5e1; font-weight: 600; position: sticky; top: 0; }
     table.tbl tr:hover { background: rgba(51, 65, 85, 0.5); }
+    .charts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 14px; margin-bottom: 16px; }
     .chart-box {
       background: #1e293b; border: 1px solid #334155; border-radius: 8px;
-      padding: 12px 14px; margin-bottom: 16px;
+      padding: 12px 14px;
     }
     .chart-box h2 { font-size: 13px; color: #e2e8f0; margin-bottom: 8px; font-weight: 600; }
     .panel h1 { font-size: 15px; font-weight: 700; margin-bottom: 4px; color: #f87171; }
@@ -226,10 +227,18 @@
     </div>
     <div id="saq-dashboard" style="display:none;">
       <div class="kpis" id="saq-kpis"></div>
-      <div class="chart-box">
-        <h2>Superficie (ha) por Comuna — Plan de Quema vs Aviso de Quema</h2>
-        <div style="position:relative;height:280px;width:100%;">
-          <canvas id="saq-chart"></canvas>
+      <div class="charts-grid">
+        <div class="chart-box">
+          <h2>Superficie total declarada (ha) por Comuna</h2>
+          <div style="position:relative;height:280px;width:100%;">
+            <canvas id="saq-chart-sup"></canvas>
+          </div>
+        </div>
+        <div class="chart-box">
+          <h2>Frecuencia (N° de registros) por Comuna</h2>
+          <div style="position:relative;height:280px;width:100%;">
+            <canvas id="saq-chart-freq"></canvas>
+          </div>
         </div>
       </div>
       <div class="toolbar">
@@ -629,33 +638,68 @@
     }
 
     let saqEvaluated = [];
-    let saqChartInstance = null;
+    let saqChartSup = null;
+    let saqChartFreq = null;
 
     function renderComunaChart() {
       const porComuna = {};
       saqEvaluated.forEach(({ pt }) => {
         const com = (pt.comuna || 'Sin comuna').trim();
         const ha = parseFloat(String(pt.supQuema).replace(',', '.')) || 0;
-        if (!porComuna[com]) porComuna[com] = { plan: 0, aviso: 0 };
-        if (normTxt(pt.tipoAv).includes('PLAN')) porComuna[com].plan += ha;
-        else porComuna[com].aviso += ha;
+        if (!porComuna[com]) porComuna[com] = { supTot: 0, supPlan: 0, supAviso: 0, cntPlan: 0, cntAviso: 0 };
+        porComuna[com].supTot += ha;
+        if (normTxt(pt.tipoAv).includes('PLAN')) {
+          porComuna[com].supPlan += ha;
+          porComuna[com].cntPlan += 1;
+        } else {
+          porComuna[com].supAviso += ha;
+          porComuna[com].cntAviso += 1;
+        }
       });
-      const ordenadas = Object.entries(porComuna)
-        .sort((a, b) => (b[1].plan + b[1].aviso) - (a[1].plan + a[1].aviso));
 
-      const labels = ordenadas.map(([c]) => c);
-      const dataPlan = ordenadas.map(([, v]) => Number(v.plan.toFixed(2)));
-      const dataAviso = ordenadas.map(([, v]) => Number(v.aviso.toFixed(2)));
+      const ordSup = Object.entries(porComuna).sort((a, b) => b[1].supTot - a[1].supTot);
+      const ordFreq = Object.entries(porComuna).sort((a, b) => (b[1].cntPlan + b[1].cntAviso) - (a[1].cntPlan + a[1].cntAviso));
 
-      if (saqChartInstance) saqChartInstance.destroy();
-      const ctx = document.getElementById('saq-chart').getContext('2d');
-      saqChartInstance = new Chart(ctx, {
+      if (saqChartSup) saqChartSup.destroy();
+      saqChartSup = new Chart(document.getElementById('saq-chart-sup').getContext('2d'), {
         type: 'bar',
         data: {
-          labels,
+          labels: ordSup.map(([c]) => c),
+          datasets: [{
+            label: 'Superficie total declarada (ha)',
+            data: ordSup.map(([, v]) => Number(v.supTot.toFixed(2))),
+            backgroundColor: '#38bdf8'
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            x: { ticks: { color: '#cbd5e1', font: { size: 11 } }, grid: { color: 'rgba(148,163,184,0.1)' } },
+            y: { ticks: { color: '#cbd5e1' }, grid: { color: 'rgba(148,163,184,0.15)' }, title: { display: true, text: 'Superficie (ha)', color: '#94a3b8' } }
+          },
+          plugins: {
+            legend: { labels: { color: '#e2e8f0', font: { size: 12 } } },
+            tooltip: {
+              callbacks: {
+                afterLabel: item => {
+                  const v = ordSup[item.dataIndex][1];
+                  return `Planes: ${v.supPlan.toFixed(1)} ha | Avisos: ${v.supAviso.toFixed(1)} ha`;
+                }
+              }
+            }
+          }
+        }
+      });
+
+      if (saqChartFreq) saqChartFreq.destroy();
+      saqChartFreq = new Chart(document.getElementById('saq-chart-freq').getContext('2d'), {
+        type: 'bar',
+        data: {
+          labels: ordFreq.map(([c]) => c),
           datasets: [
-            { label: 'Plan de Quema (ha)', data: dataPlan, backgroundColor: '#f59e0b' },
-            { label: 'Aviso de Quema (ha)', data: dataAviso, backgroundColor: '#22d3ee' }
+            { label: 'Plan de Quema', data: ordFreq.map(([, v]) => v.cntPlan), backgroundColor: '#f59e0b' },
+            { label: 'Aviso de Quema', data: ordFreq.map(([, v]) => v.cntAviso), backgroundColor: '#22d3ee' }
           ]
         },
         options: {
@@ -663,13 +707,13 @@
           maintainAspectRatio: false,
           scales: {
             x: { stacked: true, ticks: { color: '#cbd5e1', font: { size: 11 } }, grid: { color: 'rgba(148,163,184,0.1)' } },
-            y: { stacked: true, ticks: { color: '#cbd5e1' }, grid: { color: 'rgba(148,163,184,0.15)' }, title: { display: true, text: 'Superficie (ha)', color: '#94a3b8' } }
+            y: { stacked: true, ticks: { color: '#cbd5e1', precision: 0 }, grid: { color: 'rgba(148,163,184,0.15)' }, title: { display: true, text: 'Cantidad', color: '#94a3b8' } }
           },
           plugins: {
             legend: { labels: { color: '#e2e8f0', font: { size: 12 } } },
             tooltip: {
               callbacks: {
-                footer: items => 'Total comuna: ' + items.reduce((s, it) => s + it.parsed.y, 0).toFixed(1) + ' ha'
+                footer: items => 'Total comuna: ' + items.reduce((s, it) => s + it.parsed.y, 0) + ' registros'
               }
             }
           }

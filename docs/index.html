@@ -648,9 +648,9 @@
     let saqChartSup = null;
     let saqChartFreq = null;
 
-    function renderComunaChart() {
+    function renderComunaChart(filteredRows) {
       const porComuna = {};
-      saqEvaluated.forEach(({ pt }) => {
+      (filteredRows || saqEvaluated).forEach(({ pt }) => {
         const com = (pt.comuna || 'Sin comuna').trim();
         const ha = parseFloat(String(pt.supQuema).replace(',', '.')) || 0;
         if (!porComuna[com]) porComuna[com] = { supTot: 0, supPlan: 0, supAviso: 0, cntPlan: 0, cntAviso: 0 };
@@ -757,7 +757,6 @@
         <div class="kpi"><div class="val" style="color:#facc15">${nDiff}</div><div class="lbl">⚠ No Calzan</div></div>
         <div class="kpi"><div class="val">${totHa.toFixed(1)} ha</div><div class="lbl">Superficie Total</div></div>
       `;
-      renderComunaChart();
 
       const q = normTxt(document.getElementById('tbl-search').value);
       const fMatch = document.getElementById('tbl-filter-match').value;
@@ -775,6 +774,8 @@
         }
         return true;
       });
+
+      renderComunaChart(rows);
 
       const tbody = document.getElementById('saq-tbody');
       tbody.innerHTML = rows.slice(0, 500).map(({ pt, res }) => {

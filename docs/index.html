@@ -84,6 +84,33 @@
       border-radius: 6px; padding: 5px 8px; font-size: 11px;
       box-shadow: 0 6px 16px rgba(0,0,0,0.45); max-width: 260px;
     }
+    .gis-tools {
+      position: absolute; top: 82px; left: 10px; z-index: 1000;
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .tool-btn {
+      background: rgba(15, 23, 42, 0.92); color: #e2e8f0; border: 1px solid #475569;
+      border-radius: 6px; padding: 6px 9px; font-size: 12px; font-weight: 600;
+      cursor: pointer; text-align: left; box-shadow: 0 4px 10px rgba(0,0,0,0.35);
+      display: flex; align-items: center; gap: 6px;
+    }
+    .tool-btn:hover { background: #1e293b; border-color: #94a3b8; }
+    .tool-btn.active { background: #2563eb; border-color: #60a5fa; color: #fff; }
+    .tool-box {
+      position: absolute; top: 82px; left: 155px; z-index: 1000; width: 260px;
+      background: rgba(15, 23, 42, 0.95); border: 1px solid #475569; border-radius: 8px;
+      padding: 10px 12px; font-size: 12px; color: #e2e8f0; display: none;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.45);
+    }
+    .tool-box input, .tool-box select {
+      width: 100%; margin-top: 5px; padding: 5px 7px; border-radius: 5px;
+      border: 1px solid #334155; background: #1e293b; color: #f8fafc; font-size: 12px;
+    }
+    .tool-box .btn-sm {
+      margin-top: 7px; padding: 5px 9px; border-radius: 5px; border: none;
+      background: #2563eb; color: #fff; font-size: 11.5px; font-weight: 600; cursor: pointer;
+    }
+    .tool-box .btn-sm.sec { background: #475569; margin-left: 4px; }
   </style>
 </head>
 <body>
@@ -97,6 +124,15 @@
 
   <div id="view-mapa" class="view">
     <div id="map"></div>
+    <div class="gis-tools">
+      <button class="tool-btn" id="tool-dist" title="Medir distancia entre puntos">📏 Distancia</button>
+      <button class="tool-btn" id="tool-area" title="Medir superficie en ha y km²">📐 Área</button>
+      <button class="tool-btn" id="tool-base" title="Cambiar mapa base">🗺️ Mapa base</button>
+      <button class="tool-btn" id="tool-coord" title="Ir a coordenada Lat/Lon">📍 Ir a coord.</button>
+      <button class="tool-btn" id="tool-add" title="Agregar capa GeoJSON o FeatureServer">➕ Agregar capa</button>
+      <button class="tool-btn" id="tool-gps" title="Centrar en mi ubicación">🧭 Mi ubicación</button>
+    </div>
+    <div class="tool-box" id="tool-box"></div>
     <div class="panel">
     <h1>Riesgo uso del fuego — La Araucanía</h1>
     <div id="meta" class="meta">Cargando metadatos...</div>
@@ -347,9 +383,18 @@
     const map = L.map('map').setView([-38.65, -72.3], 8);
     map.createPane('limitesPane');
     map.getPane('limitesPane').style.zIndex = 550;
-    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-      attribution: 'Esri World Imagery | CONAF / Meteo Araucanía'
-    }).addTo(map);
+    const BASEMAPS = {
+      esri: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Esri World Imagery | CONAF / Meteo Araucanía'
+      }),
+      osm: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap | CONAF'
+      }),
+      topo: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Esri World Topo | CONAF'
+      })
+    };
+    let currentBasemap = BASEMAPS.esri.addTo(map);
 
     let brData = null, hcData = null, dmcData = null, estLayer = null, limLayer = null, dmcLayer = null, incLayer = null, firmsLayer = null, activeLayer = null;
 
@@ -990,6 +1035,164 @@
     });
     document.getElementById('chk-saq-plan').addEventListener('change', renderSaqPointsAndRoles);
     document.getElementById('chk-saq-aviso').addEventListener('change', renderSaqPointsAndRoles);
+
+    // --- Herramientas GIS (Medir distancia/área, Mapa base, Coordenadas, Agregar capa, GPS) ---
+    const measureLayer = L.layerGroup().addTo(map);
+    const customLayersGroup = L.layerGroup().addTo(map);
+    let measureMode = null;
+    let measurePts = [];
+
+    function geodesicAreaHa(latlngs) {
+      if (latlngs.length < 3) return 0;
+      const R = 6378137;
+      let area = 0;
+      for (let i = 0; i < latlngs.length; i++) {
+        const p1 = latlngs[i], p2 = latlngs[(i + 1) % latlngs.length];
+        const x1 = p1.lng * Math.PI / 180, y1 = p1.lat * Math.PI / 180;
+        const x2 = p2.lng * Math.PI / 180, y2 = p2.lat * Math.PI / 180;
+        area += (x2 - x1) * (2 + Math.sin(y1) + Math.sin(y2));
+      }
+      return Math.abs(area * R * R / 2) / 10000;
+    }
+
+    function updateMeasureDraw() {
+      measureLayer.clearLayers();
+      measurePts.forEach(ll => L.circleMarker(ll, { radius: 4, color: '#fff', fillColor: '#38bdf8', fillOpacity: 1, weight: 1.5 }).addTo(measureLayer));
+      if (measureMode === 'dist') {
+        if (measurePts.length >= 2) L.polyline(measurePts, { color: '#38bdf8', weight: 3 }).addTo(measureLayer);
+        let totM = 0;
+        for (let i = 1; i < measurePts.length; i++) totM += map.distance(measurePts[i - 1], measurePts[i]);
+        const txt = totM >= 1000 ? `${(totM / 1000).toFixed(2)} km (${totM.toFixed(0)} m)` : `${totM.toFixed(1)} m`;
+        document.getElementById('m-res').innerHTML = `Distancia: <b>${txt}</b> (${measurePts.length} pts)`;
+      } else if (measureMode === 'area') {
+        if (measurePts.length >= 3) L.polygon(measurePts, { color: '#22c55e', weight: 2.5, fillColor: '#22c55e', fillOpacity: 0.22 }).addTo(measureLayer);
+        else if (measurePts.length === 2) L.polyline(measurePts, { color: '#22c55e', weight: 2.5 }).addTo(measureLayer);
+        const ha = geodesicAreaHa(measurePts);
+        document.getElementById('m-res').innerHTML = `Superficie: <b>${ha.toFixed(2)} ha</b> (${(ha / 100).toFixed(3)} km²)`;
+      }
+    }
+
+    function stopMeasure() {
+      measureMode = null;
+      map.getContainer().style.cursor = '';
+      document.getElementById('tool-dist').classList.remove('active');
+      document.getElementById('tool-area').classList.remove('active');
+    }
+
+    function startMeasure(mode) {
+      const box = document.getElementById('tool-box');
+      if (measureMode === mode) { stopMeasure(); box.style.display = 'none'; measureLayer.clearLayers(); measurePts = []; return; }
+      stopMeasure();
+      measureMode = mode;
+      measurePts = [];
+      measureLayer.clearLayers();
+      document.getElementById(mode === 'dist' ? 'tool-dist' : 'tool-area').classList.add('active');
+      map.getContainer().style.cursor = 'crosshair';
+      box.style.display = 'block';
+      box.innerHTML =
+        `<b>${mode === 'dist' ? 'Medir distancia' : 'Medir área'}</b><br>` +
+        `<span style="font-size:11px;color:#94a3b8;">Haz clic en el mapa para agregar vértices.</span>` +
+        `<div id="m-res" style="margin-top:6px;">0 puntos</div>` +
+        `<button class="btn-sm sec" id="m-undo">Deshacer</button>` +
+        `<button class="btn-sm sec" id="m-clear">Limpiar</button>` +
+        `<button class="btn-sm" id="m-close">Cerrar</button>`;
+      document.getElementById('m-undo').onclick = () => { measurePts.pop(); updateMeasureDraw(); };
+      document.getElementById('m-clear').onclick = () => { measurePts = []; updateMeasureDraw(); };
+      document.getElementById('m-close').onclick = () => { stopMeasure(); box.style.display = 'none'; measureLayer.clearLayers(); measurePts = []; };
+    }
+
+    map.on('click', e => {
+      if (!measureMode) return;
+      measurePts.push(e.latlng);
+      updateMeasureDraw();
+    });
+
+    document.getElementById('tool-dist').addEventListener('click', () => startMeasure('dist'));
+    document.getElementById('tool-area').addEventListener('click', () => startMeasure('area'));
+
+    document.getElementById('tool-base').addEventListener('click', () => {
+      stopMeasure();
+      const box = document.getElementById('tool-box');
+      const open = box.style.display === 'block' && box.dataset.mode === 'base';
+      if (open) { box.style.display = 'none'; return; }
+      box.dataset.mode = 'base';
+      box.style.display = 'block';
+      box.innerHTML =
+        `<b>Mapa base</b><select id="sel-basemap">` +
+        `<option value="esri">Satélite (Esri World Imagery)</option>` +
+        `<option value="osm">Calles (OpenStreetMap)</option>` +
+        `<option value="topo">Topográfico (Esri Topo)</option></select>` +
+        `<button class="btn-sm sec" onclick="document.getElementById('tool-box').style.display='none'">Cerrar</button>`;
+      const sel = document.getElementById('sel-basemap');
+      sel.value = Object.keys(BASEMAPS).find(k => BASEMAPS[k] === currentBasemap) || 'esri';
+      sel.onchange = () => {
+        map.removeLayer(currentBasemap);
+        currentBasemap = BASEMAPS[sel.value].addTo(map);
+      };
+    });
+
+    document.getElementById('tool-coord').addEventListener('click', () => {
+      stopMeasure();
+      const box = document.getElementById('tool-box');
+      const open = box.style.display === 'block' && box.dataset.mode === 'coord';
+      if (open) { box.style.display = 'none'; return; }
+      box.dataset.mode = 'coord';
+      box.style.display = 'block';
+      box.innerHTML =
+        `<b>Ir a coordenada (Lat, Lon)</b>` +
+        `<input id="inp-coord" placeholder="Ej: -38.7359, -72.5904" />` +
+        `<button class="btn-sm" id="go-coord">Ir</button>` +
+        `<button class="btn-sm sec" onclick="document.getElementById('tool-box').style.display='none'">Cerrar</button>`;
+      document.getElementById('go-coord').onclick = () => {
+        const parts = document.getElementById('inp-coord').value.trim().split(/[\s,;]+/);
+        const la = parseFloat(parts[0]), lo = parseFloat(parts[1]);
+        if (Number.isFinite(la) && Number.isFinite(lo)) {
+          map.setView([la, lo], 14);
+          L.marker([la, lo]).addTo(customLayersGroup).bindPopup(`<b>Coordenada</b><br>${la.toFixed(5)}, ${lo.toFixed(5)}`).openPopup();
+        }
+      };
+    });
+
+    document.getElementById('tool-add').addEventListener('click', () => {
+      stopMeasure();
+      const box = document.getElementById('tool-box');
+      const open = box.style.display === 'block' && box.dataset.mode === 'add';
+      if (open) { box.style.display = 'none'; return; }
+      box.dataset.mode = 'add';
+      box.style.display = 'block';
+      box.innerHTML =
+        `<b>Agregar capa externa</b>` +
+        `<div style="font-size:11px;color:#94a3b8;margin-top:4px;">Archivo GeoJSON local:</div>` +
+        `<input type="file" id="ext-gj-file" accept=".geojson,.json" />` +
+        `<div style="font-size:11px;color:#94a3b8;margin-top:6px;">O URL ArcGIS FeatureServer/0:</div>` +
+        `<input id="ext-esri-url" placeholder="https://.../FeatureServer/0" />` +
+        `<button class="btn-sm" id="btn-add-esri">Cargar URL</button>` +
+        `<button class="btn-sm sec" id="btn-clr-ext">Limpiar</button>` +
+        `<button class="btn-sm sec" onclick="document.getElementById('tool-box').style.display='none'">Cerrar</button>`;
+      document.getElementById('ext-gj-file').onchange = async e => {
+        const f = e.target.files[0];
+        if (!f) return;
+        const gj = JSON.parse(await f.text());
+        const lyr = L.geoJSON(gj, { style: { color: '#c084fc', weight: 2, fillOpacity: 0.2 } }).addTo(customLayersGroup);
+        try { map.fitBounds(lyr.getBounds()); } catch {}
+      };
+      document.getElementById('btn-add-esri').onclick = () => {
+        const u = document.getElementById('ext-esri-url').value.trim();
+        if (!u) return;
+        L.esri.featureLayer({ url: u, style: { color: '#c084fc', weight: 2, fillOpacity: 0.25 } }).addTo(customLayersGroup);
+      };
+      document.getElementById('btn-clr-ext').onclick = () => customLayersGroup.clearLayers();
+    });
+
+    document.getElementById('tool-gps').addEventListener('click', () => {
+      if (!navigator.geolocation) return;
+      navigator.geolocation.getCurrentPosition(pos => {
+        const { latitude, longitude } = pos.coords;
+        map.setView([latitude, longitude], 14);
+        L.circleMarker([latitude, longitude], { radius: 7, color: '#fff', fillColor: '#3b82f6', fillOpacity: 1, weight: 2 })
+          .addTo(customLayersGroup).bindPopup('<b>Mi ubicación actual</b>').openPopup();
+      });
+    });
 
     // --- NASA FIRMS (VIIRS en tiempo real) ---
     const FIRMS_URL = 'https://services9.arcgis.com/RHVPKKiFTONKtxq3/arcgis/rest/services/Satellite_VIIRS_Thermal_Hotspots_and_Fire_Activity/FeatureServer/0';

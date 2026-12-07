@@ -1002,7 +1002,7 @@
       const hrs = parseInt(document.getElementById('firms-hours').value, 10) || 24;
       firmsLayer = L.esri.featureLayer({
         url: FIRMS_URL,
-        where: `hours_old <= ${hrs}`,
+        where: `hours_old <= ${hrs} AND latitude >= -40.7 AND latitude <= -36.4 AND longitude >= -74.0 AND longitude <= -70.8`,
         pointToLayer: (f, latlng) => {
           const h = f.properties?.hours_old ?? 24;
           const color = h <= 6 ? '#ff0055' : (h <= 24 ? '#f97316' : '#facc15');

@@ -985,7 +985,8 @@
       if (!on) return;
       incLayer = L.esri.featureLayer({
         url: `${ESRI_BASE}/incendios_base/FeatureServer/0`,
-        where: "estado <> 'Extinguido'",
+        where: "UPPER(estado) <> 'EXTINGUIDO'",
+        filter: f => !normTxt(f.properties?.estado).includes('EXTINGUIDO'),
         pointToLayer: (f, latlng) => L.circleMarker(latlng, styleIncendio(f.properties?.estado)),
         onEachFeature: (f, lyr) => {
           const p = f.properties;

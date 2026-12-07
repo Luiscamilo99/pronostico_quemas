@@ -120,6 +120,13 @@
     <label class="chk-row"><input type="checkbox" id="chk-lim" checked /> Límites Chile (Com. / Prov. / Reg.)</label>
     <label class="chk-row"><input type="checkbox" id="chk-dmc" checked /> DMC — Avisos, Alertas y Alarmas</label>
     <label class="chk-row"><input type="checkbox" id="chk-inc" /> CONAF — Reporte de incendios (en vivo)</label>
+    <div id="inc-legend" style="display:none;margin:2px 0 6px 20px;font-size:11px;color:#cbd5e1;line-height:1.5;">
+      <span style="color:#ef4444;">●</span> En combate &nbsp;
+      <span style="color:#f97316;">●</span> En trayecto &nbsp;
+      <span style="color:#a855f7;">●</span> Bajo obs.<br>
+      <span style="color:#eab308;">●</span> Controlado &nbsp;
+      <span style="color:#94a3b8;">●</span> Extinguido
+    </div>
     <label class="chk-row"><input type="checkbox" id="chk-roles" /> Roles prediales 2023 (Araucanía)</label>
     <div id="roles-hint" class="hint">Acerca el mapa (zoom ≥ 12) para visualizar los predios.</div>
 
@@ -962,20 +969,32 @@
     document.getElementById('chk-saq-aviso').addEventListener('change', renderSaqPointsAndRoles);
 
     // --- Reporte de incendios CONAF ---
+    function styleIncendio(estado) {
+      const e = normTxt(estado);
+      if (e.includes('COMBATE')) return { radius: 7.5, fillColor: '#ef4444', color: '#fef08a', weight: 1.8, fillOpacity: 0.95 };
+      if (e.includes('TRAYECTO')) return { radius: 6.5, fillColor: '#f97316', color: '#0f172a', weight: 1.4, fillOpacity: 0.92 };
+      if (e.includes('OBSERVACION')) return { radius: 6.5, fillColor: '#a855f7', color: '#0f172a', weight: 1.4, fillOpacity: 0.92 };
+      if (e.includes('CONTROLADO')) return { radius: 6, fillColor: '#eab308', color: '#0f172a', weight: 1.2, fillOpacity: 0.9 };
+      if (e.includes('EXTINGUIDO')) return { radius: 5, fillColor: '#94a3b8', color: '#0f172a', weight: 1, fillOpacity: 0.78 };
+      return { radius: 6, fillColor: '#ef4444', color: '#ffffff', weight: 1.2, fillOpacity: 0.9 };
+    }
+
     function updateIncendios() {
       if (incLayer) { map.removeLayer(incLayer); incLayer = null; }
-      if (!document.getElementById('chk-inc').checked) return;
+      const on = document.getElementById('chk-inc').checked;
+      document.getElementById('inc-legend').style.display = on ? 'block' : 'none';
+      if (!on) return;
       incLayer = L.esri.featureLayer({
         url: `${ESRI_BASE}/incendios_base/FeatureServer/0`,
-        pointToLayer: (f, latlng) => L.circleMarker(latlng, {
-          radius: 6, fillColor: '#ef4444', color: '#fef08a', weight: 1.5, fillOpacity: 0.9
-        }),
+        pointToLayer: (f, latlng) => L.circleMarker(latlng, styleIncendio(f.properties?.estado)),
         onEachFeature: (f, lyr) => {
           const p = f.properties;
           lyr.bindPopup(
             `<b>Incendio: ${p.nombre || p.id}</b><br>` +
             `Estado: <b>${p.estado || '—'}</b><br>` +
+            `Comuna: ${p.comuna || '—'} (${p.provincia || '—'})<br>` +
             `Superficie: ${p.sup_total ?? '—'} ha<br>` +
+            `Combustible: ${p.comb_inicial || '—'}<br>` +
             `Inicio: ${p.f_inicio ? new Date(p.f_inicio).toLocaleString('es-CL') : '—'}`
           );
         }

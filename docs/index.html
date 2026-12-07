@@ -78,6 +78,12 @@
     .links { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(148,163,184,0.2); font-size: 11px; color: #94a3b8; }
     .links a { color: #38bdf8; text-decoration: none; margin-right: 8px; }
     .links a:hover { text-decoration: underline; }
+    #hover-tip {
+      position: fixed; z-index: 2000; pointer-events: none; display: none;
+      background: #0b1120; color: #e2e8f0; border: 1px solid #475569;
+      border-radius: 6px; padding: 5px 8px; font-size: 11px;
+      box-shadow: 0 6px 16px rgba(0,0,0,0.45); max-width: 260px;
+    }
   </style>
 </head>
 <body>
@@ -94,12 +100,6 @@
     <div class="panel">
     <h1>Riesgo uso del fuego — La Araucanía</h1>
     <div id="meta" class="meta">Cargando metadatos...</div>
-    <div style="margin:-4px 0 8px;">
-      <button id="btn-upd-info" style="background:none;border:none;color:#38bdf8;font-size:11px;cursor:pointer;padding:0;text-decoration:underline;">ⓘ Ver hora de actualización por capa</button>
-      <div id="upd-box" style="display:none;margin-top:6px;padding:7px 8px;background:#0b1120;border:1px solid #334155;border-radius:6px;font-size:10.5px;color:#cbd5e1;line-height:1.45;">
-        Cargando horarios...
-      </div>
-    </div>
 
     <label class="sec" for="capa">Capa principal</label>
     <select id="capa">
@@ -122,17 +122,17 @@
     </div>
 
     <label class="sec">Capas superpuestas</label>
-    <label class="chk-row"><input type="checkbox" id="chk-est" checked /> Estaciones meteorológicas</label>
-    <label class="chk-row"><input type="checkbox" id="chk-lim" checked /> Límites Chile (Com. / Prov. / Reg.)</label>
-    <label class="chk-row"><input type="checkbox" id="chk-dmc" checked /> DMC — Avisos, Alertas y Alarmas</label>
-    <label class="chk-row"><input type="checkbox" id="chk-inc" /> CONAF — Reporte de incendios (en vivo)</label>
+    <label class="chk-row" data-layer-key="est"><input type="checkbox" id="chk-est" checked /> Estaciones meteorológicas</label>
+    <label class="chk-row" data-layer-key="lim"><input type="checkbox" id="chk-lim" checked /> Límites Chile (Com. / Prov. / Reg.)</label>
+    <label class="chk-row" data-layer-key="dmc"><input type="checkbox" id="chk-dmc" checked /> DMC — Avisos, Alertas y Alarmas</label>
+    <label class="chk-row" data-layer-key="inc"><input type="checkbox" id="chk-inc" /> CONAF — Reporte de incendios (en vivo)</label>
     <div id="inc-legend" style="display:none;margin:2px 0 6px 20px;font-size:11px;color:#cbd5e1;line-height:1.5;">
       <span style="color:#ef4444;">●</span> En combate &nbsp;
       <span style="color:#f97316;">●</span> En trayecto &nbsp;
       <span style="color:#a855f7;">●</span> Bajo obs.<br>
       <span style="color:#eab308;">●</span> Controlado
     </div>
-    <label class="chk-row"><input type="checkbox" id="chk-roles" /> Roles prediales 2023 (Araucanía)</label>
+    <label class="chk-row" data-layer-key="roles"><input type="checkbox" id="chk-roles" /> Roles prediales 2023 (Araucanía)</label>
     <div id="roles-hint" class="hint">Acerca el mapa (zoom ≥ 12) para visualizar los predios.</div>
 
     <div class="legend" id="legend"></div>
@@ -210,6 +210,7 @@
     </div>
   </div>
 
+  <div id="hover-tip"></div>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://unpkg.com/esri-leaflet@3.0.12/dist/esri-leaflet.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
@@ -1052,35 +1053,53 @@
       document.getElementById('chk-roles').addEventListener('change', updateRoles);
       map.on('moveend zoomend', updateRoles);
 
-      let updLoaded = false;
-      document.getElementById('btn-upd-info').addEventListener('click', async () => {
-        const box = document.getElementById('upd-box');
-        const show = box.style.display === 'none';
-        box.style.display = show ? 'block' : 'none';
-        if (!show || updLoaded) return;
-        updLoaded = true;
-        const fmtMs = ms => ms ? new Date(ms).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' }) : '—';
-        const rows = [
-          `<b>Pronóstico local / Estaciones:</b> ${fmtFechaCL(localMeta?.generado_utc)}`,
-          `<b>DMC (RSS / Web):</b> ${localMeta?.dmc_pub_date ? fmtFechaCL(localMeta.dmc_pub_date) : fmtFechaCL(localMeta?.actualizado_web_utc)}`
-        ];
-        const esriChecks = [
-          ['CONAF HC', `${ESRI_BASE}/HC/FeatureServer/0`],
-          ['CONAF HR', `${ESRI_BASE}/HR/FeatureServer/0`],
-          ['CONAF PI', `${ESRI_BASE}/PI/FeatureServer/0`],
-          ['CONAF TP', `${ESRI_BASE}/TP/FeatureServer/0`],
-          ['CONAF VV', `${ESRI_BASE}/VV/FeatureServer/0`],
-          ['CONAF Botón Rojo', `${ESRI_BASE}/Boton_Rojo/FeatureServer/0`],
-          ['CONAF Incendios', `${ESRI_BASE}/incendios_base/FeatureServer/0`],
-        ];
-        const res = await Promise.all(esriChecks.map(async ([lbl, u]) => {
-          try {
-            const j = await fetch(`${u}?f=json`).then(r => r.json());
-            const ms = j?.editingInfo?.dataLastEditDate || j?.editingInfo?.lastEditDate;
-            return `<b>${lbl}:</b> ${fmtMs(ms)}`;
-          } catch { return `<b>${lbl}:</b> —`; }
-        }));
-        box.innerHTML = rows.concat(res).join('<br>');
+      // Precargar horarios de actualización y mostrarlos en tooltip al pasar el cursor
+      const layerUpdated = {
+        br: `Actualizado: ${fmtFechaCL(localMeta?.generado_utc)}`,
+        est: `Actualizado: ${fmtFechaCL(localMeta?.generado_utc)}`,
+        dmc: `Actualizado: ${localMeta?.dmc_pub_date ? fmtFechaCL(localMeta.dmc_pub_date) : fmtFechaCL(localMeta?.actualizado_web_utc)}`,
+        roles: 'Catastro estático: Roles 2023'
+      };
+      const fmtMs = ms => ms ? new Date(ms).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' }) : '—';
+      Promise.all([
+        ['esri_hc', `${ESRI_BASE}/HC/FeatureServer/0`],
+        ['esri_hr', `${ESRI_BASE}/HR/FeatureServer/0`],
+        ['esri_pi', `${ESRI_BASE}/PI/FeatureServer/0`],
+        ['esri_tp', `${ESRI_BASE}/TP/FeatureServer/0`],
+        ['esri_vv', `${ESRI_BASE}/VV/FeatureServer/0`],
+        ['esri_br', `${ESRI_BASE}/Boton_Rojo/FeatureServer/0`],
+        ['inc', `${ESRI_BASE}/incendios_base/FeatureServer/0`],
+        ['lim', `${ESRI_BASE}/limites_chile/FeatureServer/0`]
+      ].map(async ([k, u]) => {
+        try {
+          const j = await fetch(`${u}?f=json`).then(r => r.json());
+          const ms = j?.editingInfo?.dataLastEditDate || j?.editingInfo?.lastEditDate;
+          layerUpdated[k] = `Actualizado: ${fmtMs(ms)}`;
+          const opt = document.querySelector(`#capa option[value="${k}"]`);
+          if (opt) opt.title = layerUpdated[k];
+        } catch {}
+      }));
+      const optBr = document.querySelector('#capa option[value="br"]');
+      if (optBr) optBr.title = layerUpdated.br;
+
+      const tip = document.getElementById('hover-tip');
+      const showTip = (e, txt) => {
+        if (!txt) return;
+        tip.textContent = txt;
+        tip.style.display = 'block';
+        tip.style.left = Math.min(e.clientX + 12, window.innerWidth - 270) + 'px';
+        tip.style.top = (e.clientY + 14) + 'px';
+      };
+      const hideTip = () => { tip.style.display = 'none'; };
+
+      const selCapa = document.getElementById('capa');
+      selCapa.addEventListener('mousemove', e => showTip(e, layerUpdated[selCapa.value]));
+      selCapa.addEventListener('mouseleave', hideTip);
+
+      document.querySelectorAll('.chk-row[data-layer-key]').forEach(el => {
+        const k = el.getAttribute('data-layer-key');
+        el.addEventListener('mousemove', e => showTip(e, layerUpdated[k]));
+        el.addEventListener('mouseleave', hideTip);
       });
 
       updateLimites();

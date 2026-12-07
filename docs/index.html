@@ -983,12 +983,13 @@
       }).addTo(map);
     }
 
+    const _cb = Date.now();
     Promise.all([
-      fetch('data/meta.json').then(r => r.json()),
-      fetch('data/boton_rojo_diario.geojson').then(r => r.json()),
-      fetch('data/hc_min_araucania.geojson').then(r => r.json()),
-      fetch('data/estaciones_pronostico.geojson').then(r => r.json()),
-      fetch('data/dmc_alertas.geojson').then(r => r.json()).catch(() => ({ type: 'FeatureCollection', features: [] })),
+      fetch(`data/meta.json?v=${_cb}`).then(r => r.json()),
+      fetch(`data/boton_rojo_diario.geojson?v=${_cb}`).then(r => r.json()),
+      fetch(`data/hc_min_araucania.geojson?v=${_cb}`).then(r => r.json()),
+      fetch(`data/estaciones_pronostico.geojson?v=${_cb}`).then(r => r.json()),
+      fetch(`data/dmc_alertas.geojson?v=${_cb}`).then(r => r.json()).catch(() => ({ type: 'FeatureCollection', features: [] })),
     ]).then(async ([meta, br, hc, est, dmc]) => {
       localMeta = meta; brData = br; hcData = hc; dmcData = dmc;
       document.getElementById('meta').innerHTML =

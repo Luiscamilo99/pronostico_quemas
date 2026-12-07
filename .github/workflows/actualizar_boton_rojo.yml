@@ -2,8 +2,8 @@ name: Actualizar Riesgo uso del fuego Araucanía
 
 on:
   schedule:
-    # Cada 3 horas para mantener al día los pronósticos y avisos/alertas DMC
-    - cron: "0 */3 * * *"
+    # Cada 1 hora (minuto 25, tras la actualización horaria de meteo-araucania)
+    - cron: "25 * * * *"
   workflow_dispatch:
 
 permissions:

@@ -171,16 +171,18 @@ def _cap_circle_to_geom(circ_txt: str, n_pts: int = 36):
     return Polygon(coords)
 
 
-def actualizar_dmc_alertas(region_geom) -> list[dict]:
+def actualizar_dmc_alertas(region_geom) -> tuple[list[dict], str]:
     """Descarga y parsea el feed RSS/CAP oficial de Avisos, Alertas y Alarmas de la DMC."""
     features = []
+    pub_date = ""
     try:
         rss_resp = requests.get(URL_DMC_RSS, timeout=20)
         rss_resp.raise_for_status()
         rss_root = ET.fromstring(rss_resp.content)
+        pub_date = (rss_root.findtext("./channel/pubDate") or "").strip()
     except Exception as ex:
         print("WARN DMC RSS:", ex)
-        return features
+        return features, pub_date
 
     ns = {"cap": "urn:oasis:names:tc:emergency:cap:1.2"}
     for item in rss_root.findall("./channel/item"):
@@ -236,7 +238,7 @@ def actualizar_dmc_alertas(region_geom) -> list[dict]:
                     "properties": props_base | {"area": area_desc, "araucania": es_araucania},
                     "geometry": mapping(g.simplify(0.002, preserve_topology=True)),
                 })
-    return features
+    return features, pub_date
 
 
 def main():
@@ -428,7 +430,7 @@ def main():
         encoding="utf-8",
     )
 
-    dmc_features = actualizar_dmc_alertas(region_geom)
+    dmc_features, dmc_pub_date = actualizar_dmc_alertas(region_geom)
     (OUT_DATA / "dmc_alertas.geojson").write_text(
         json.dumps({"type": "FeatureCollection", "features": dmc_features}, ensure_ascii=False),
         encoding="utf-8",
@@ -437,6 +439,8 @@ def main():
     meta_out = {
         "generado_utc": meta["generado"],
         "actualizado_local": f"{desde_local:%Y-%m-%d %H:%M}",
+        "actualizado_web_utc": pd.Timestamp.now(tz="UTC").isoformat(timespec="seconds"),
+        "dmc_pub_date": dmc_pub_date,
         "dias_boton_rojo": sorted(resumen_dias.keys()),
         "conteos_por_dia": resumen_dias,
         "dmc_alertas_activas": len(dmc_features),

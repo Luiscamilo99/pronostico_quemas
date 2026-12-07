@@ -94,6 +94,12 @@
     <div class="panel">
     <h1>Riesgo uso del fuego — La Araucanía</h1>
     <div id="meta" class="meta">Cargando metadatos...</div>
+    <div style="margin:-4px 0 8px;">
+      <button id="btn-upd-info" style="background:none;border:none;color:#38bdf8;font-size:11px;cursor:pointer;padding:0;text-decoration:underline;">ⓘ Ver hora de actualización por capa</button>
+      <div id="upd-box" style="display:none;margin-top:6px;padding:7px 8px;background:#0b1120;border:1px solid #334155;border-radius:6px;font-size:10.5px;color:#cbd5e1;line-height:1.45;">
+        Cargando horarios...
+      </div>
+    </div>
 
     <label class="sec" for="capa">Capa principal</label>
     <select id="capa">
@@ -1045,6 +1051,37 @@
       document.getElementById('chk-inc').addEventListener('change', updateIncendios);
       document.getElementById('chk-roles').addEventListener('change', updateRoles);
       map.on('moveend zoomend', updateRoles);
+
+      let updLoaded = false;
+      document.getElementById('btn-upd-info').addEventListener('click', async () => {
+        const box = document.getElementById('upd-box');
+        const show = box.style.display === 'none';
+        box.style.display = show ? 'block' : 'none';
+        if (!show || updLoaded) return;
+        updLoaded = true;
+        const fmtMs = ms => ms ? new Date(ms).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' }) : '—';
+        const rows = [
+          `<b>Pronóstico local / Estaciones:</b> ${fmtFechaCL(localMeta?.generado_utc)}`,
+          `<b>DMC (RSS / Web):</b> ${localMeta?.dmc_pub_date ? fmtFechaCL(localMeta.dmc_pub_date) : fmtFechaCL(localMeta?.actualizado_web_utc)}`
+        ];
+        const esriChecks = [
+          ['CONAF HC', `${ESRI_BASE}/HC/FeatureServer/0`],
+          ['CONAF HR', `${ESRI_BASE}/HR/FeatureServer/0`],
+          ['CONAF PI', `${ESRI_BASE}/PI/FeatureServer/0`],
+          ['CONAF TP', `${ESRI_BASE}/TP/FeatureServer/0`],
+          ['CONAF VV', `${ESRI_BASE}/VV/FeatureServer/0`],
+          ['CONAF Botón Rojo', `${ESRI_BASE}/Boton_Rojo/FeatureServer/0`],
+          ['CONAF Incendios', `${ESRI_BASE}/incendios_base/FeatureServer/0`],
+        ];
+        const res = await Promise.all(esriChecks.map(async ([lbl, u]) => {
+          try {
+            const j = await fetch(`${u}?f=json`).then(r => r.json());
+            const ms = j?.editingInfo?.dataLastEditDate || j?.editingInfo?.lastEditDate;
+            return `<b>${lbl}:</b> ${fmtMs(ms)}`;
+          } catch { return `<b>${lbl}:</b> —`; }
+        }));
+        box.innerHTML = rows.concat(res).join('<br>');
+      });
 
       updateLimites();
       renderDmcPanel(dmcData);

@@ -331,6 +331,8 @@
     }
 
     const map = L.map('map').setView([-38.65, -72.3], 8);
+    map.createPane('limitesPane');
+    map.getPane('limitesPane').style.zIndex = 550;
     L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
       attribution: 'Esri World Imagery | CONAF / Meteo Araucanía'
     }).addTo(map);
@@ -463,6 +465,7 @@
       if (!document.getElementById('chk-lim').checked) return;
       limLayer = L.esri.featureLayer({
         url: `${ESRI_BASE}/limites_chile/FeatureServer/0`,
+        pane: 'limitesPane',
         style: f => {
           const t = f.properties.tipo;
           if (t === 1) return { color: '#f8fafc', weight: 2.2, opacity: 0.9 };

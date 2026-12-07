@@ -132,6 +132,20 @@
       <span style="color:#a855f7;">●</span> Bajo obs.<br>
       <span style="color:#eab308;">●</span> Controlado
     </div>
+    <label class="chk-row" data-layer-key="firms"><input type="checkbox" id="chk-firms" /> NASA FIRMS — Focos de calor (VIIRS en vivo)</label>
+    <div id="firms-opts" style="display:none;margin:2px 0 6px 20px;font-size:11px;color:#cbd5e1;">
+      Ventana:
+      <select id="firms-hours" style="width:auto;padding:2px 6px;font-size:11px;margin-left:4px;">
+        <option value="24" selected>Últimas 24 h</option>
+        <option value="48">Últimas 48 h</option>
+        <option value="168">Últimos 7 días</option>
+      </select>
+      <div style="margin-top:3px;">
+        <span style="color:#ff0055;">●</span> &le;6 h &nbsp;
+        <span style="color:#f97316;">●</span> 6–24 h &nbsp;
+        <span style="color:#facc15;">●</span> &gt;24 h
+      </div>
+    </div>
     <label class="chk-row" data-layer-key="roles"><input type="checkbox" id="chk-roles" /> Roles prediales 2023 (Araucanía)</label>
     <div id="roles-hint" class="hint">Acerca el mapa (zoom ≥ 12) para visualizar los predios.</div>
 
@@ -337,7 +351,7 @@
       attribution: 'Esri World Imagery | CONAF / Meteo Araucanía'
     }).addTo(map);
 
-    let brData = null, hcData = null, dmcData = null, estLayer = null, limLayer = null, dmcLayer = null, incLayer = null, activeLayer = null;
+    let brData = null, hcData = null, dmcData = null, estLayer = null, limLayer = null, dmcLayer = null, incLayer = null, firmsLayer = null, activeLayer = null;
 
     function colorLookup(pal, val) {
       const found = pal.items.find(it => it[0] === val);
@@ -977,6 +991,39 @@
     document.getElementById('chk-saq-plan').addEventListener('change', renderSaqPointsAndRoles);
     document.getElementById('chk-saq-aviso').addEventListener('change', renderSaqPointsAndRoles);
 
+    // --- NASA FIRMS (VIIRS en tiempo real) ---
+    const FIRMS_URL = 'https://services9.arcgis.com/RHVPKKiFTONKtxq3/arcgis/rest/services/Satellite_VIIRS_Thermal_Hotspots_and_Fire_Activity/FeatureServer/0';
+
+    function updateFirms() {
+      if (firmsLayer) { map.removeLayer(firmsLayer); firmsLayer = null; }
+      const on = document.getElementById('chk-firms').checked;
+      document.getElementById('firms-opts').style.display = on ? 'block' : 'none';
+      if (!on) return;
+      const hrs = parseInt(document.getElementById('firms-hours').value, 10) || 24;
+      firmsLayer = L.esri.featureLayer({
+        url: FIRMS_URL,
+        where: `hours_old <= ${hrs}`,
+        pointToLayer: (f, latlng) => {
+          const h = f.properties?.hours_old ?? 24;
+          const color = h <= 6 ? '#ff0055' : (h <= 24 ? '#f97316' : '#facc15');
+          const radius = h <= 6 ? 6.5 : 5;
+          return L.circleMarker(latlng, {
+            radius, fillColor: color, color: '#0f172a', weight: 1, fillOpacity: 0.92
+          });
+        },
+        onEachFeature: (f, lyr) => {
+          const p = f.properties;
+          const fechaCL = p.esritimeutc ? new Date(p.esritimeutc).toLocaleString('es-CL') : '—';
+          lyr.bindPopup(
+            `<b>Foco de calor NASA FIRMS (VIIRS)</b><br>` +
+            `Antigüedad: <b>${p.hours_old ?? '—'} h</b> (${fechaCL})<br>` +
+            `Satélite: ${p.satellite || '—'} | Confianza: <b>${p.confidence || '—'}</b><br>` +
+            `FRP: ${p.frp ?? '—'} MW | Temp. brillo (TI4): ${p.bright_ti4 ?? '—'} K`
+          );
+        }
+      }).addTo(map);
+    }
+
     // --- Reporte de incendios CONAF ---
     function styleIncendio(estado) {
       const e = normTxt(estado);
@@ -1053,6 +1100,8 @@
         updateDmcLayer();
       });
       document.getElementById('chk-inc').addEventListener('change', updateIncendios);
+      document.getElementById('chk-firms').addEventListener('change', updateFirms);
+      document.getElementById('firms-hours').addEventListener('change', updateFirms);
       document.getElementById('chk-roles').addEventListener('change', updateRoles);
       map.on('moveend zoomend', updateRoles);
 
@@ -1072,7 +1121,8 @@
         ['esri_vv', `${ESRI_BASE}/VV/FeatureServer/0`],
         ['esri_br', `${ESRI_BASE}/Boton_Rojo/FeatureServer/0`],
         ['inc', `${ESRI_BASE}/incendios_base/FeatureServer/0`],
-        ['lim', `${ESRI_BASE}/limites_chile/FeatureServer/0`]
+        ['lim', `${ESRI_BASE}/limites_chile/FeatureServer/0`],
+        ['firms', FIRMS_URL]
       ].map(async ([k, u]) => {
         try {
           const j = await fetch(`${u}?f=json`).then(r => r.json());

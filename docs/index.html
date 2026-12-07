@@ -124,8 +124,7 @@
       <span style="color:#ef4444;">●</span> En combate &nbsp;
       <span style="color:#f97316;">●</span> En trayecto &nbsp;
       <span style="color:#a855f7;">●</span> Bajo obs.<br>
-      <span style="color:#eab308;">●</span> Controlado &nbsp;
-      <span style="color:#94a3b8;">●</span> Extinguido
+      <span style="color:#eab308;">●</span> Controlado
     </div>
     <label class="chk-row"><input type="checkbox" id="chk-roles" /> Roles prediales 2023 (Araucanía)</label>
     <div id="roles-hint" class="hint">Acerca el mapa (zoom ≥ 12) para visualizar los predios.</div>
@@ -986,6 +985,7 @@
       if (!on) return;
       incLayer = L.esri.featureLayer({
         url: `${ESRI_BASE}/incendios_base/FeatureServer/0`,
+        where: "estado <> 'Extinguido'",
         pointToLayer: (f, latlng) => L.circleMarker(latlng, styleIncendio(f.properties?.estado)),
         onEachFeature: (f, lyr) => {
           const p = f.properties;

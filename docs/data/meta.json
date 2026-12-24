@@ -1,8 +1,8 @@
 {
-  "generado_utc": "2026-12-24T02:52:29+00:00",
-  "actualizado_local": "2026-12-23 23:00",
-  "actualizado_web_utc": "2026-12-24T03:32:48+00:00",
-  "dmc_pub_date": "Wed, 23 Dec 2026 15:23:01 -0300",
+  "generado_utc": "2026-12-24T10:46:14+00:00",
+  "actualizado_local": "2026-12-24 07:00",
+  "actualizado_web_utc": "2026-12-24T11:48:10+00:00",
+  "dmc_pub_date": "Thu, 24 Dec 2026 06:07:01 -0300",
   "dias_boton_rojo": [
     "2026-12-24",
     "2026-12-27",
@@ -10,9 +10,9 @@
   ],
   "conteos_por_dia": {
     "2026-12-24": 1,
-    "2026-12-27": 27,
-    "2026-12-28": 13
+    "2026-12-27": 23,
+    "2026-12-28": 16
   },
-  "dmc_alertas_activas": 108,
+  "dmc_alertas_activas": 101,
   "criterio": "HC <= 8.0% y Ráfaga >= 20.0 km/h"
 }
